@@ -1,4 +1,5 @@
 import type { Data, Table } from '../types';
+import type { ReminderSettings } from '../lib/reminders';
 
 export interface User {
   id: string;
@@ -22,6 +23,11 @@ export interface Backend {
   /** Changes the given fields of existing rows (matched by id). */
   update(table: Table, rows: ({ id: string } & Record<string, unknown>)[]): Promise<void>;
   remove(table: Table, ids: string[]): Promise<void>;
+  /** The user's deadline-reminder settings (defaults when never saved). */
+  getReminderSettings(): Promise<ReminderSettings>;
+  saveReminderSettings(settings: ReminderSettings): Promise<void>;
+  /** Sends a reminder e-mail right now; returns the address it went to. */
+  sendTestReminder(): Promise<string>;
 }
 
 export const DEFAULT_AREAS: { name: string; icon: string; color: string }[] = [

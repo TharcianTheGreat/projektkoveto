@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { isDragActive } from './dragState';
 
 /** Calls onEscape when Escape is pressed. The most recently opened layer handles it first. */
 const stack: (() => void)[] = [];
@@ -10,7 +11,8 @@ export function useEscape(onEscape: () => void) {
     const fn = () => cb.current();
     stack.push(fn);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && stack[stack.length - 1] === fn) {
+      // While something is being dragged, Escape only cancels the drag.
+      if (e.key === 'Escape' && stack[stack.length - 1] === fn && !isDragActive()) {
         e.preventDefault();
         fn();
       }

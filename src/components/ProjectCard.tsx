@@ -2,40 +2,55 @@ import { useStore } from '../store';
 import {
   STATUS_LABEL, childrenOf, deadlineText, isStepDone, projectProgress, projectStatus, stepStatus, topSteps,
 } from '../lib/status';
-import type { Project, Step } from '../types';
+import type { Project, Status, Step } from '../types';
+import { Sortable } from './Sortable';
+import { useSortItem } from '../lib/useSortItem';
 import { IconArchive, IconCalendar } from './Icons';
 
 export function StepBoxes({ project, steps, onStep }: { project: Project; steps: Step[]; onStep?: (s: Step) => void }) {
+  const { reorderSteps } = useStore();
   const top = topSteps(steps, project.id);
   const currentId = top.find((s) => !isStepDone(s, steps))?.id;
+  // Only active projects shown with clickable boxes can be reordered by dragging.
+  const draggable = !!onStep && project.status === 'active' && top.length > 1;
   return (
-    <div className="step-row">
-      {top.map((s, i) => {
-        const st = stepStatus(s, steps, s.id === currentId);
-        const kids = childrenOf(steps, s.id);
-        return (
-          <button
-            key={s.id}
-            type="button"
-            className={`step-box st-${st}`}
-            title={`${i + 1}. ${s.title} — ${STATUS_LABEL[st]}`}
-            aria-label={`${i + 1}. lépés: ${s.title}, ${STATUS_LABEL[st]}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              onStep?.(s);
-            }}
-            disabled={!onStep}
-          >
-            <span className="step-text">{s.label.trim() || s.title}</span>
-            {kids.length > 0 && (
-              <span className="step-dots">
-                {kids.map((k) => <i key={k.id} className={k.done ? 'on' : ''} />)}
-              </span>
-            )}
-          </button>
-        );
-      })}
-    </div>
+    <Sortable ids={top.map((s) => s.id)} onReorder={reorderSteps} layout="grid" disabled={!draggable}>
+      <div className={`step-row ${draggable ? 'can-drag' : ''}`}>
+        {top.map((s, i) => (
+          <StepBox key={s.id} step={s} index={i} status={stepStatus(s, steps, s.id === currentId)}
+            kids={childrenOf(steps, s.id)} onStep={onStep} />
+        ))}
+      </div>
+    </Sortable>
+  );
+}
+
+function StepBox({ step: s, index: i, status: st, kids, onStep }: {
+  step: Step; index: number; status: Status; kids: Step[]; onStep?: (s: Step) => void;
+}) {
+  const item = useSortItem(s.id);
+  return (
+    <button
+      ref={item.ref}
+      style={item.style}
+      {...item.listeners}
+      type="button"
+      className={`step-box st-${st} ${item.dragging ? 'dragging' : ''}`}
+      title={`${i + 1}. ${s.title} — ${STATUS_LABEL[st]}`}
+      aria-label={`${i + 1}. lépés: ${s.title}, ${STATUS_LABEL[st]}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        onStep?.(s);
+      }}
+      disabled={!onStep}
+    >
+      <span className="step-text">{s.label.trim() || s.title}</span>
+      {kids.length > 0 && (
+        <span className="step-dots">
+          {kids.map((k) => <i key={k.id} className={k.done ? 'on' : ''} />)}
+        </span>
+      )}
+    </button>
   );
 }
 

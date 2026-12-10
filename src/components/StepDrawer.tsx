@@ -3,7 +3,10 @@ import { useEscape } from '../lib/useEscape';
 import { useStore } from '../store';
 import { STATUS_LABEL, childrenOf, deadlineText, isStepDone, stepStatus, topSteps } from '../lib/status';
 import { LazyField } from './LazyField';
-import { IconCheck, IconDown, IconLeft, IconPlus, IconRight, IconTrash, IconUp, IconX } from './Icons';
+import { IconCheck, IconGrip, IconLeft, IconPlus, IconRight, IconTrash, IconX } from './Icons';
+import { Sortable } from './Sortable';
+import { useSortItem } from '../lib/useSortItem';
+import type { Step } from '../types';
 
 export function StepDrawer({ stepId, onClose }: { stepId: string; onClose: () => void }) {
   const store = useStore();
@@ -82,23 +85,11 @@ export function StepDrawer({ stepId, onClose }: { stepId: string; onClose: () =>
           <section className="subs">
             <h4>Allépések</h4>
             {kids.length === 0 && <p className="muted small">Ha felbontod allépésekre, a lépés akkor lesz kész, amikor mindegyik kész.</p>}
-            <ul>
-              {kids.map((k, i) => (
-                <li key={k.id} className={k.done ? 'is-done' : ''}>
-                  <button className={`check ${k.done ? 'on' : ''}`} disabled={readOnly} aria-label="Kész"
-                    onClick={() => store.updateStep(k.id, { done: !k.done })}><IconCheck size={13} /></button>
-                  <LazyField value={k.title} required disabled={readOnly} aria-label="Allépés neve"
-                    onSave={(title) => store.updateStep(k.id, { title })} />
-                  {!readOnly && (
-                    <span className="row-actions">
-                      <button className="icon-btn sm" disabled={i === 0} onClick={() => store.moveStep(k.id, -1)} aria-label="Fel"><IconUp /></button>
-                      <button className="icon-btn sm" disabled={i === kids.length - 1} onClick={() => store.moveStep(k.id, 1)} aria-label="Le"><IconDown /></button>
-                      <button className="icon-btn sm danger" onClick={() => store.deleteStep(k.id)} aria-label="Törlés"><IconTrash /></button>
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
+            <Sortable ids={kids.map((k) => k.id)} onReorder={store.reorderSteps} keyboard handles disabled={readOnly}>
+              <ul>
+                {kids.map((k, i) => <SubStepRow key={k.id} step={k} index={i} readOnly={readOnly} />)}
+              </ul>
+            </Sortable>
             {!readOnly && (
               <form className="inline-add" onSubmit={(e) => { e.preventDefault(); addSub(); }}>
                 <input value={newSub} onChange={(e) => setNewSub(e.target.value)} placeholder="Új allépés…" />
@@ -115,7 +106,6 @@ export function StepDrawer({ stepId, onClose }: { stepId: string; onClose: () =>
               <button className="btn btn-ghost btn-sm" disabled={index === top.length - 1} onClick={() => store.moveStep(step.id, 1)}>Hátrébb <IconRight /></button>
             </div>
             <button className="btn btn-danger btn-sm" onClick={() => {
-              if (!confirm(`Törlöd a(z) „${step.title}” lépést${kids.length ? ' az allépéseivel együtt' : ''}?`)) return;
               const err = store.deleteStep(step.id);
               if (err) setMsg(err); else onClose();
             }}><IconTrash /> Lépés törlése</button>
@@ -124,5 +114,26 @@ export function StepDrawer({ stepId, onClose }: { stepId: string; onClose: () =>
         )}
       </aside>
     </div>
+  );
+}
+
+function SubStepRow({ step: k, index: i, readOnly }: { step: Step; index: number; readOnly: boolean }) {
+  const store = useStore();
+  const item = useSortItem(k.id);
+  return (
+    <li ref={item.ref} style={item.style} className={`${k.done ? 'is-done' : ''} ${item.dragging ? 'dragging' : ''}`}>
+      {!readOnly && (
+        <button type="button" ref={item.handleRef} className="drag-handle" {...item.handle} aria-label={`${i + 1}. allépés áthelyezése`}>
+          <IconGrip />
+        </button>
+      )}
+      <button className={`check ${k.done ? 'on' : ''}`} disabled={readOnly} aria-label="Kész"
+        onClick={() => store.updateStep(k.id, { done: !k.done })}><IconCheck size={13} /></button>
+      <LazyField value={k.title} required disabled={readOnly} aria-label="Allépés neve"
+        onSave={(title) => store.updateStep(k.id, { title })} />
+      {!readOnly && (
+        <button className="icon-btn sm danger" onClick={() => store.deleteStep(k.id)} aria-label="Törlés"><IconTrash /></button>
+      )}
+    </li>
   );
 }

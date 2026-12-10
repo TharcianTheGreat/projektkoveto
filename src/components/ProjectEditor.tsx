@@ -1,34 +1,54 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useEscape } from '../lib/useEscape';
 import { useStore, type NewStep } from '../store';
 import { STATUS_LABEL, isStepDone, projectStatus, topSteps } from '../lib/status';
 import type { Step } from '../types';
 import { LazyField } from './LazyField';
 import { StepBoxes } from './ProjectCard';
-import { IconArchive, IconCheck, IconDown, IconPlus, IconTrash, IconUp, IconX } from './Icons';
+import { IconArchive, IconCheck, IconGrip, IconPlus, IconTrash, IconX } from './Icons';
+import { Sortable } from './Sortable';
+import { useSortItem } from '../lib/useSortItem';
 
 /** Create a new project (projectId undefined) or edit an existing one. */
 export function ProjectEditor({
-  projectId, defaultAreaId, onClose, onStep,
-}: { projectId?: string; defaultAreaId?: string; onClose: () => void; onStep: (s: Step) => void }) {
+  projectId, defaultAreaId, onClose, onCreated, onStep,
+}: { projectId?: string; defaultAreaId?: string; onClose: () => void; onCreated?: () => void; onStep: (s: Step) => void }) {
   useEscape(onClose);
   return (
     <div className="overlay center" onClick={onClose}>
       <div className="modal glass" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={projectId ? 'Projekt szerkesztése' : 'Új projekt'}>
         {projectId ? <EditForm projectId={projectId} onClose={onClose} onStep={onStep} />
-          : <CreateForm defaultAreaId={defaultAreaId} onClose={onClose} />}
+          : <CreateForm defaultAreaId={defaultAreaId} onClose={onClose} onCreated={onCreated} />}
       </div>
     </div>
   );
 }
 
-function CreateForm({ defaultAreaId, onClose }: { defaultAreaId?: string; onClose: () => void }) {
+type DraftStep = NewStep & { key: string };
+let draftSeq = 0;
+const draft = (): DraftStep => ({ key: `draft-${++draftSeq}`, title: '', deadline: null });
+
+/** One row of the new-project step list; the number doubles as the drag handle. */
+function NewStepRow({ id, index, canDrag, children }: { id: string; index: number; canDrag: boolean; children: ReactNode }) {
+  const item = useSortItem(id);
+  return (
+    <li ref={item.ref} style={item.style} className={`new-step ${item.dragging ? 'dragging' : ''}`}>
+      {canDrag ? (
+        <button type="button" ref={item.handleRef} className="step-index drag-index" {...item.handle}
+          aria-label={`${index + 1}. lépés áthelyezése`} title="Húzd az áthelyezéshez">{index + 1}</button>
+      ) : <span className="step-index">{index + 1}</span>}
+      {children}
+    </li>
+  );
+}
+
+function CreateForm({ defaultAreaId, onClose, onCreated }: { defaultAreaId?: string; onClose: () => void; onCreated?: () => void }) {
   const { areas, createProject } = useStore();
   const [title, setTitle] = useState('');
   const [areaId, setAreaId] = useState(defaultAreaId ?? areas[0]?.id ?? '');
   const [deadline, setDeadline] = useState('');
   const [description, setDescription] = useState('');
-  const [steps, setSteps] = useState<NewStep[]>([{ title: '', deadline: null }]);
+  const [steps, setSteps] = useState<DraftStep[]>(() => [draft()]);
   const [tried, setTried] = useState(false);
   const focusIdx = useRef(-1);
 
@@ -40,8 +60,9 @@ function CreateForm({ defaultAreaId, onClose }: { defaultAreaId?: string; onClos
     if (!ok) return;
     createProject(
       { area_id: areaId, title: title.trim(), description, deadline: deadline || null },
-      validSteps.map((s) => ({ ...s, title: s.title.trim() })),
+      validSteps.map((s) => ({ title: s.title.trim(), deadline: s.deadline })),
     );
+    onCreated?.(); // lets the page turn off the status filter, so it does not hide the new project
     onClose();
   };
 
@@ -76,37 +97,39 @@ function CreateForm({ defaultAreaId, onClose }: { defaultAreaId?: string; onClos
       </div>
 
       <h4 className="section-label">Lépések <small className="muted">— legalább egy kell</small></h4>
-      <ol className="step-list">
-        {steps.map((s, i) => (
-          <li key={i} className="new-step">
-            <span className="step-index">{i + 1}</span>
-            <input value={s.title} placeholder={`${i + 1}. lépés`} aria-label={`${i + 1}. lépés neve`}
-              ref={(el) => {
-                if (el && focusIdx.current === i) {
-                  focusIdx.current = -1;
-                  el.focus();
-                }
-              }}
-              onChange={(e) => setStep(i, { title: e.target.value })}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  focusIdx.current = i + 1;
-                  setSteps([...steps.slice(0, i + 1), { title: '', deadline: null }, ...steps.slice(i + 1)]);
-                }
-              }} />
-            <input type="date" value={s.deadline ?? ''} aria-label="Lépés határideje"
-              onChange={(e) => setStep(i, { deadline: e.target.value || null })} />
-            <button type="button" className="icon-btn sm danger" disabled={steps.length === 1} aria-label="Lépés törlése"
-              onClick={() => setSteps(steps.filter((_, k) => k !== i))}><IconTrash /></button>
-          </li>
-        ))}
-      </ol>
-      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSteps([...steps, { title: '', deadline: null }])}>
+      <Sortable ids={steps.map((s) => s.key)} keyboard handles
+        onReorder={(keys) => setSteps(keys.map((k) => steps.find((s) => s.key === k)!))}>
+        <ol className="step-list">
+          {steps.map((s, i) => (
+            <NewStepRow key={s.key} id={s.key} index={i} canDrag={steps.length > 1}>
+              <input value={s.title} placeholder={`${i + 1}. lépés`} aria-label={`${i + 1}. lépés neve`}
+                ref={(el) => {
+                  if (el && focusIdx.current === i) {
+                    focusIdx.current = -1;
+                    el.focus();
+                  }
+                }}
+                onChange={(e) => setStep(i, { title: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    focusIdx.current = i + 1;
+                    setSteps([...steps.slice(0, i + 1), draft(), ...steps.slice(i + 1)]);
+                  }
+                }} />
+              <input type="date" value={s.deadline ?? ''} aria-label="Lépés határideje"
+                onChange={(e) => setStep(i, { deadline: e.target.value || null })} />
+              <button type="button" className="icon-btn sm danger" disabled={steps.length === 1} aria-label="Lépés törlése"
+                onClick={() => setSteps(steps.filter((_, k) => k !== i))}><IconTrash /></button>
+            </NewStepRow>
+          ))}
+        </ol>
+      </Sortable>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSteps([...steps, draft()])}>
         <IconPlus size={16} /> Újabb lépés
       </button>
       {tried && validSteps.length === 0 && <p className="warn small">Adj meg legalább egy lépést.</p>}
-      <p className="muted small">Tipp: Enter-rel új lépést kezdhetsz. Allépéseket és leírást a létrehozás után, a lépésdobozra kattintva adhatsz hozzá.</p>
+      <p className="muted small">Tipp: Enter-rel új lépést kezdhetsz, a sorszámot megfogva pedig átrendezheted a lépéseket. Allépéseket és leírást a létrehozás után, a lépésdobozra kattintva adhatsz hozzá.</p>
 
       <footer className="modal-foot">
         <button type="button" className="btn btn-ghost" onClick={onClose}>Mégse</button>
@@ -161,32 +184,13 @@ function EditForm({ projectId, onClose, onStep }: { projectId: string; onClose: 
       </div>
 
       <h4 className="section-label">Lépések</h4>
-      <ol className="step-list">
-        {top.map((s, i) => {
-          const done = isStepDone(s, data.steps);
-          const subCount = data.steps.filter((k) => k.parent_id === s.id).length;
-          return (
-            <li key={s.id} className={`edit-step ${done ? 'is-done' : ''}`}>
-              <button type="button" className={`check ${done ? 'on' : ''}`} disabled={readOnly} aria-label="Kész"
-                onClick={() => store.updateStep(s.id, { done: !done })}><IconCheck size={13} /></button>
-              <LazyField value={s.title} required disabled={readOnly} aria-label={`${i + 1}. lépés neve`}
-                onSave={(title) => store.updateStep(s.id, { title })} />
-              <button type="button" className="chip-btn" onClick={() => onStep(s)}>
-                Részletek{subCount ? ` · ${subCount} allépés` : ''}
-              </button>
-              {!readOnly && (
-                <span className="row-actions">
-                  <button type="button" className="icon-btn sm" disabled={i === 0} onClick={() => store.moveStep(s.id, -1)} aria-label="Fel"><IconUp /></button>
-                  <button type="button" className="icon-btn sm" disabled={i === top.length - 1} onClick={() => store.moveStep(s.id, 1)} aria-label="Le"><IconDown /></button>
-                  <button type="button" className="icon-btn sm danger" aria-label="Törlés" onClick={() => {
-                    if (confirm(`Törlöd a(z) „${s.title}” lépést?`)) setMsg(store.deleteStep(s.id));
-                  }}><IconTrash /></button>
-                </span>
-              )}
-            </li>
-          );
-        })}
-      </ol>
+      <Sortable ids={top.map((s) => s.id)} onReorder={store.reorderSteps} keyboard handles disabled={readOnly}>
+        <ol className="step-list">
+          {top.map((s, i) => (
+            <EditStepRow key={s.id} step={s} index={i} readOnly={readOnly} onStep={onStep} onMsg={setMsg} />
+          ))}
+        </ol>
+      </Sortable>
       {!readOnly && (
         <form className="inline-add" onSubmit={(e) => {
           e.preventDefault();
@@ -202,7 +206,7 @@ function EditForm({ projectId, onClose, onStep }: { projectId: string; onClose: 
 
       <footer className="modal-foot">
         <button type="button" className="btn btn-danger" onClick={() => {
-          if (confirm(`Véglegesen törlöd a(z) „${project.title}” projektet az összes lépésével? Ez nem vonható vissza.`)) {
+          if (confirm(`Törlöd a(z) „${project.title}” projektet az összes lépésével? Utána 10 másodpercig még visszavonhatod.`)) {
             store.deleteProject(project.id);
             onClose();
           }
@@ -217,5 +221,35 @@ function EditForm({ projectId, onClose, onStep }: { projectId: string; onClose: 
         )}
       </footer>
     </div>
+  );
+}
+
+function EditStepRow({ step: s, index: i, readOnly, onStep, onMsg }: {
+  step: Step; index: number; readOnly: boolean; onStep: (s: Step) => void; onMsg: (m: string | null) => void;
+}) {
+  const store = useStore();
+  const item = useSortItem(s.id);
+  const done = isStepDone(s, store.data.steps);
+  const subCount = store.data.steps.filter((k) => k.parent_id === s.id).length;
+  return (
+    <li ref={item.ref} style={item.style} className={`edit-step ${done ? 'is-done' : ''} ${item.dragging ? 'dragging' : ''}`}>
+      {!readOnly && (
+        <button type="button" ref={item.handleRef} className="drag-handle" {...item.handle} aria-label={`${i + 1}. lépés áthelyezése`}>
+          <IconGrip />
+        </button>
+      )}
+      <button type="button" className={`check ${done ? 'on' : ''}`} disabled={readOnly} aria-label="Kész"
+        onClick={() => store.updateStep(s.id, { done: !done })}><IconCheck size={13} /></button>
+      <LazyField value={s.title} required disabled={readOnly} aria-label={`${i + 1}. lépés neve`}
+        onSave={(title) => store.updateStep(s.id, { title })} />
+      <button type="button" className="chip-btn" onClick={() => onStep(s)}>
+        Részletek{subCount ? ` · ${subCount} allépés` : ''}
+      </button>
+      {!readOnly && (
+        <button type="button" className="icon-btn sm danger" aria-label="Törlés" onClick={() => {
+          onMsg(store.deleteStep(s.id));
+        }}><IconTrash /></button>
+      )}
+    </li>
   );
 }

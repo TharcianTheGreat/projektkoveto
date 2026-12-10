@@ -76,6 +76,24 @@ create policy "own steps" on public.steps for all to authenticated
 grant select, insert, update, delete on public.areas, public.projects, public.steps to authenticated;
 revoke all on public.areas, public.projects, public.steps from anon;
 
+-- ---------- Határidő-emlékeztető beállításai (felhasználónként egy sor) ----------
+create table if not exists public.reminder_settings (
+  user_id       uuid primary key default auth.uid() references auth.users(id) on delete cascade,
+  email_enabled boolean not null default false,
+  days_before   int  not null default 3 check (days_before between 0 and 30),
+  include_steps boolean not null default true,
+  time_zone     text not null default 'Europe/Budapest',
+  last_sent_on  date,
+  updated_at    timestamptz not null default now()
+);
+
+alter table public.reminder_settings enable row level security;
+drop policy if exists "own reminder settings" on public.reminder_settings;
+create policy "own reminder settings" on public.reminder_settings for all to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+grant select, insert, update, delete on public.reminder_settings to authenticated;
+revoke all on public.reminder_settings from anon;
+
 -- ---------- Kezdő területek minden új felhasználónak ----------
 create or replace function public.seed_default_areas()
 returns trigger

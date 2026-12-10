@@ -9,10 +9,11 @@ Két ingyenes szolgáltatást használunk:
 |---|---|
 | **GitHub** | Tárolja a programkódot, és kiszolgálja a weboldalt (GitHub Pages). |
 | **Supabase** | Itt van az adatbázis és a bejelentkezés. Mindenki csak a saját projektjeit látja. |
+| **Resend** (nem kötelező) | Ez küldi ki a napi határidő-emlékeztető e-mailt (11. lépés). Havi 3000 levélig ingyenes. |
 
 > Tudnivaló: a GitHub nem árul domaint. Ingyen a fenti `….github.io/projektkoveto` címet kapod.
 > Ha később saját címet szeretnél (pl. `projektek.hu`), azt egy domainregisztrátornál kell megvenni,
-> és ráköthető (lásd a 11. lépést).
+> és ráköthető (lásd a 12. lépést).
 
 Körülbelül 30–40 perc az egész. Ahol a 🤖 jel van, azt a lépést szólj, és megcsinálom helyetted.
 
@@ -82,7 +83,7 @@ Ezt a lépést szívesen megcsinálom helyetted. Ha magad csinálnád, nyiss egy
 parancsokat egyenként (a `<felhasznalonev>` helyére a saját GitHub-neved kerül):
 
 ```bash
-cd "/Users/edtistudio/Saját/Program Claude/projektkoveto"
+cd ~/"Saját/Program Claude/projektkoveto"
 ```
 
 ```bash
@@ -134,13 +135,76 @@ Ezután minden új kódváltozat a `git push` után magától frissül az oldalo
 1. Az oldalon kattints a **Regisztráció** fülre, és add meg a neved, e-mail címed és jelszavad (legalább 8 karakter).
 2. Kattints a megerősítő e-mailben érkező linkre. Ezután be tudsz lépni.
 3. A 7 kezdő terület automatikusan megjelenik.
-4. Telefonon érdemes kitenni a kezdőképernyőre:
-   - **iPhone (Safari):** Megosztás gomb → **Főképernyőhöz adás**
-   - **Android (Chrome):** ⋮ menü → **Hozzáadás a kezdőképernyőhöz**
+4. Telefonon és táblagépen telepítsd appként (saját ikon, saját ablak, internet nélkül is megnyílik):
+   - **Android (Chrome)** és **számítógép (Chrome, Edge):** a jobb oldali panelen megjelenő **Telepítés** gomb,
+     vagy a böngésző menüjében **Alkalmazás telepítése / Hozzáadás a kezdőképernyőhöz**.
+   - **iPhone, iPad (Safari):** Megosztás gomb (négyzet felfelé mutató nyíllal) → **Főképernyőhöz adás**.
+   - Ha a kártyát bezártad, a böngésző menüjéből bármikor telepítheted.
+   - Az app az új változatokat magától letölti; a következő megnyitáskor már az új változat fut.
 
 A családtagok ugyanígy regisztrálnak, és mindenki csak a saját projektjeit látja.
 
-## 11. (Később) Saját domain
+## 11. Határidő-emlékeztető e-mail (nem kötelező)
+
+Ha bekapcsolod, reggelente e-mailt kapsz a lejárt és a hamarosan lejáró projektjeidről és lépéseidről.
+Ha aznap nincs ilyen, nem jön levél. A levelet a Supabase egy kis szerveren futó programja (*Edge Function*) küldi,
+naponta egyszer, a **Resend** nevű levelező szolgáltatáson keresztül.
+
+**1. Az adatbázis frissítése.** Futtasd le újra a `supabase/schema.sql` fájlt a 3. lépés szerint.
+Ez létrehozza az emlékeztető beállításainak tábláját. A meglévő adatokhoz nem nyúl.
+
+**2. Resend fiók és kulcs.**
+1. Regisztrálj a [resend.com](https://resend.com) oldalon (ingyenes).
+2. Bal oldalt **API Keys → Create API Key**. Név: `projektkoveto`, jogosultság: **Sending access**. Másold ki a kulcsot (`re_…`kal kezdődik).
+   Ezt csak egyszer mutatja meg, és **senkinek ne küldd el**, nekem se: a következő lépésben közvetlenül a Supabase-be írod be.
+
+> Saját domain nélkül a Resend **csak arra az e-mail-címre** küld, amellyel regisztráltál.
+> Ha mások is használják az alkalmazást, és nekik is kellene levél: a Resendben **Domains → Add domain**,
+> majd a megadott DNS-rekordokat felveszed a domainregisztrátornál. Utána a `REMINDER_FROM` titokban
+> megadhatsz egy saját feladót, például `Projektkövető <emlekezteto@sajatdomain.hu>`.
+
+**3. Titkok a Supabase-ben.** A Supabase-ben: **Edge Functions → Secrets** (vagy **Project Settings → Edge Functions**). Vedd fel ezeket:
+
+| Név | Érték |
+|---|---|
+| `RESEND_API_KEY` | az előző pontban kimásolt `re_…` kulcs |
+| `CRON_SECRET` | egy hosszú, véletlenszerű jelszó, amit csak ide és a 6. pontba írsz be. Így készíthetsz egyet a Terminálban: `openssl rand -hex 24` |
+| `APP_URL` | az alkalmazás címe, pl. `https://<felhasználónév>.github.io/projektkoveto/` (ez lesz a gomb a levélben) |
+| `REMINDER_FROM` | nem kötelező, csak saját domainnel (lásd fent) |
+
+A `SUPABASE_SERVICE_ROLE_KEY`-t **ne** add meg és ne másold sehová: a Supabase magától odaadja a programnak.
+
+**4. Az e-mail küldő program telepítése**  🤖
+Ehhez egyszer be kell jelentkezned a Supabase parancssori eszközébe. A böngészőben nyílik meg, a belépést te végzed:
+
+```bash
+cd ~/"Saját/Program Claude/projektkoveto" && npx supabase login
+```
+
+Utána ez telepíti a programot. A `PROJEKT-AZONOSITO` a projekted címében van: `https://PROJEKT-AZONOSITO.supabase.co`.
+
+```bash
+cd ~/"Saját/Program Claude/projektkoveto" && npx supabase functions deploy deadline-reminders --no-verify-jwt --project-ref PROJEKT-AZONOSITO
+```
+
+> A `--no-verify-jwt` azért kell, mert a reggeli ütemező nem bejelentkezett felhasználóként hívja a programot.
+> A program ezért maga ellenőrzi a hívót: vagy a `CRON_SECRET` jelszót kéri, vagy egy bejelentkezett felhasználót.
+
+**5. Próba.** Az alkalmazásban: **Beállítások → Határidő-emlékeztető → Próba e-mail küldése most**.
+Pár percen belül meg kell érkeznie (nézd meg a levélszemét mappát is). Ha hibát ír ki, lásd a táblázatot a végén.
+
+**6. A napi ütemezés.** Nyisd meg a `supabase/reminders_cron.sql` fájlt, és cseréld ki benne a két helyőrzőt:
+- `PROJEKT-AZONOSITO`: ugyanaz, mint a 4. pontban;
+- `IDE-A-CRON-TITKOT`: a 3. pontban megadott `CRON_SECRET`.
+
+Ezután futtasd le a Supabase **SQL Editor**ében. Minden reggel 6-kor (nyáron 7-kor) fut.
+A futásokat a Supabase-ben az **Integrations → Cron** alatt láthatod.
+
+**7. Bekapcsolás.** Az alkalmazásban: **Beállítások → Napi e-mail emlékeztető** kapcsoló. Itt azt is beállíthatod,
+hány nappal a határidő előtt kerüljön be egy tétel. Az előnézet mutatja, mi lenne a mai levélben.
+Ezt minden felhasználó magának kapcsolja be.
+
+## 12. (Később) Saját domain
 
 1. Vegyél egy domaint egy regisztrátornál (pl. Rackhost, Tárhely.eu vagy Namecheap).
 2. A GitHubon a **Settings → Pages → Custom domain** mezőbe írd be a domaint, majd mentsd.
@@ -154,7 +218,7 @@ A családtagok ugyanígy regisztrálnak, és mindenki csak a saját projektjeit 
 ## Saját gépen futtatás (fejlesztéshez)
 
 ```bash
-cd "/Users/edtistudio/Saját/Program Claude/projektkoveto" && npm install && npm run dev -- --port 5180
+cd ~/"Saját/Program Claude/projektkoveto" && npm install && npm run dev -- --port 5180
 ```
 
 - `.env.local` fájl nélkül **demó módban** fut: mintaadatokkal, és az adatokat csak a böngésző tárolja.
@@ -169,3 +233,8 @@ cd "/Users/edtistudio/Saját/Program Claude/projektkoveto" && npm install && npm
 | Nem jön meg a megerősítő e-mail | Nézd meg a spam mappát, vagy várj egy órát (a beépített levelező korlátja miatt). |
 | A megerősítő link rossz oldalra visz | Ellenőrizd az 5. lépés címeit, a végén a `/` jellel együtt. |
 | „Mentési hiba” üzenet | Futott a 3. lépés SQL-je? Futtasd le újra, nem okoz gondot. |
+| „Az e-mail küldő még nincs telepítve” | A 11/4. pont hiányzik, vagy más projektbe telepítetted. |
+| „Hiányzik a RESEND_API_KEY titok” | A 11/3. pont titkát nézd meg: pontosan ez legyen a neve. Javítás után nem kell újratelepíteni. |
+| „…(403)…You can only send testing emails to your own email address” | Saját domain nélkül a Resend csak a regisztrált címedre küld (lásd 11/2.). |
+| „Hiányzik az adatbázisból az emlékeztető táblája” | Futtasd le újra a `supabase/schema.sql` fájlt (3. lépés). |
+| A próba e-mail megjön, a reggeli nem | Be van kapcsolva a Beállításokban? Lefutott a 11/6. pont SQL-je, és jók benne a helyőrzők? Az **Integrations → Cron** alatt látod, futott-e. |

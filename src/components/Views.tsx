@@ -46,7 +46,7 @@ export function ArchiveView({ query, onOpen }: { query: string; onOpen: (id: str
                     <button className="btn btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); restoreProject(p.id); }}><IconRestore /> Visszaállítás</button>
                     <button className="icon-btn sm danger" aria-label="Végleges törlés" onClick={(e) => {
                       e.stopPropagation();
-                      if (confirm(`Véglegesen törlöd a(z) „${p.title}” projektet? Ez nem vonható vissza.`)) deleteProject(p.id);
+                      if (confirm(`Törlöd a(z) „${p.title}” projektet? Utána 10 másodpercig még visszavonhatod.`)) deleteProject(p.id);
                     }}><IconTrash /></button>
                   </div>
                 </article>
@@ -69,8 +69,9 @@ export function AreasView() {
   const count = (a: Area) => data.projects.filter((p) => p.area_id === a.id).length;
 
   return (
-    <div className="glass panel-pad">
-            <p className="muted small">Itt nevezheted át, színezheted és rendezheted a területeket. A sorrend a főoldalon is így jelenik meg.</p>
+    <section className="glass panel-pad" aria-labelledby="areas-title">
+      <h2 id="areas-title" className="settings-title">Területek</h2>
+      <p className="muted small">Itt nevezheted át, színezheted és rendezheted a területeket. A sorrend a főoldalon is így jelenik meg.</p>
       <ul className="area-list">
         {areas.map((a, i) => (
           <li key={a.id} style={areaStyle(a)}>
@@ -87,7 +88,7 @@ export function AreasView() {
               <button className="icon-btn sm" disabled={i === 0} onClick={() => moveArea(a.id, -1)} aria-label="Fel"><IconUp /></button>
               <button className="icon-btn sm" disabled={i === areas.length - 1} onClick={() => moveArea(a.id, 1)} aria-label="Le"><IconDown /></button>
               <button className="icon-btn sm danger" aria-label="Törlés" onClick={() => {
-                if (confirm(`Törlöd a(z) „${a.name}” területet?`)) setMsg(deleteArea(a.id));
+                setMsg(deleteArea(a.id));
               }}><IconTrash /></button>
             </span>
           </li>
@@ -103,6 +104,6 @@ export function AreasView() {
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Új terület neve…" />
         <button className="btn btn-glow btn-sm" type="submit"><IconPlus size={16} /> Hozzáadás</button>
       </form>
-    </div>
+    </section>
   );
 }

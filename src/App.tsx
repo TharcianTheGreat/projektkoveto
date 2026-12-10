@@ -1,5 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { backend } from './data';
+import { clearCaches, readCache } from './lib/localCache';
 import type { User } from './data/backend';
 import { StoreProvider, useStore } from './store';
 import type { Step } from './types';
@@ -8,8 +9,13 @@ import { ProjectEditor } from './components/ProjectEditor';
 import { RightPanel } from './components/RightPanel';
 import { StepDrawer } from './components/StepDrawer';
 import { AreasView, ArchiveView } from './components/Views';
-import { AreaBoard, AreaPanel, SearchResults } from './components/AreaBoard';
-import { IconArchive, IconGrid, IconLayers, IconLogout, IconPlus, IconSearch, IconX } from './components/Icons';
+import { ReminderSettings } from './components/ReminderSettings';
+import { CalendarView } from './components/CalendarView';
+import { BackupSettings } from './components/BackupSettings';
+import { AreaBoard, AreaPanel, ProjectResults } from './components/AreaBoard';
+import { StatusFilterSelect } from './components/StatusFilterSelect';
+import type { StatusFilter } from './lib/statusFilter';
+import { IconArchive, IconCalendar, IconGrid, IconLayers, IconLogout, IconPlus, IconSearch, IconX } from './components/Icons';
 
 export default function App() {
   const [user, setUser] = useState<User | null | undefined>(undefined);
@@ -30,6 +36,9 @@ export default function App() {
           location.reload();
           return;
         }
+        const unsaved = readCache<unknown>(user.id)?.queue.length ?? 0;
+        if (unsaved && !confirm(`${unsaved} változás még nincs elmentve (nincs internet). Ha most kilépsz, ezek elvesznek. Kilépsz?`)) return;
+        clearCaches();
         await backend.signOut();
         setUser(null);
       }} />
@@ -37,23 +46,43 @@ export default function App() {
   );
 }
 
-type View = 'overview' | 'archive' | 'areas';
+type View = 'overview' | 'calendar' | 'archive' | 'areas';
 const TODAY = new Date().toLocaleDateString('hu-HU', { month: 'long', day: 'numeric', weekday: 'long' });
+/** Eyebrow and heading of each page. */
+const TITLES: Record<View, [string, string]> = {
+  overview: [TODAY, 'Területeid'],
+  calendar: ['Határidők', 'Naptár'],
+  archive: ['Lezárt projektek', 'Archívum'],
+  areas: ['Területek, emlékeztetők, mentés', 'Beállítások'],
+};
 type Editor = { mode: 'new'; areaId?: string } | { mode: 'edit'; id: string } | null;
 
 function Shell({ onSignOut }: { onSignOut: () => void }) {
-  const { loading, error, clearError } = useStore();
+  const { loading, error, clearError, deleted, undoDelete, dismissUndo } = useStore();
   const [view, setView] = useState<View>('overview');
   const [openArea, setOpenArea] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const filterRef = useRef<HTMLSelectElement>(null);
   const [editor, setEditor] = useState<Editor>(null);
   const [stepId, setStepId] = useState<string | null>(null);
 
   const openStep = (s: Step) => setStepId(s.id);
+  // Focus goes back to the drop-down only for keyboard users, so a tap never pops up a picker.
+  const showAll = (keyboard: boolean) => {
+    setQuery('');
+    setStatusFilter('all');
+    if (keyboard) filterRef.current?.focus();
+  };
+  const clearFilter = (keyboard: boolean) => {
+    setStatusFilter('all');
+    if (keyboard) filterRef.current?.focus();
+  };
   const nav: { id: View; label: string; icon: ReactNode }[] = [
     { id: 'overview', label: 'Projektek', icon: <IconGrid /> },
+    { id: 'calendar', label: 'Naptár', icon: <IconCalendar size={18} /> },
     { id: 'archive', label: 'Archívum', icon: <IconArchive /> },
-    { id: 'areas', label: 'Területek', icon: <IconLayers /> },
+    { id: 'areas', label: 'Beállítások', icon: <IconLayers /> },
   ];
 
   return (
@@ -70,10 +99,10 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
       </nav>
 
       <div className="main-col">
-        <header className="topbar">
+        <header className={view === 'overview' ? 'topbar with-filter' : 'topbar'}>
           <div className="page-title">
-            <p className="eyebrow">{view === 'overview' ? TODAY : view === 'archive' ? 'Lezárt projektek' : 'Beállítások'}</p>
-            <h1>{view === 'overview' ? 'Területeid' : view === 'archive' ? 'Archívum' : 'Területek kezelése'}</h1>
+            <p className="eyebrow">{TITLES[view][0]}</p>
+            <h1>{TITLES[view][1]}</h1>
           </div>
           <span className="grow" />
           {view !== 'areas' && (
@@ -82,6 +111,8 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
               <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Keresés…" aria-label="Projekt keresése" />
             </label>
           )}
+          {view === 'overview' && <StatusFilterSelect ref={filterRef} value={statusFilter} onChange={setStatusFilter} query={query.trim()} />}
+          <SyncStatus />
           {backend.mode === 'demo' && <span className="demo-pill" title="Supabase beállítása nélkül az adatok csak ebben a böngészőben tárolódnak">Demó mód</span>}
           <button className="btn btn-glow new-btn" onClick={() => setEditor({ mode: 'new', areaId: openArea ?? undefined })}><IconPlus size={16} /> <span>Új projekt</span></button>
         </header>
@@ -89,11 +120,13 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
         <div className={`content view-${view}`}>
           <main className="board">
             {loading ? <p className="muted center-text">Betöltés…</p>
-              : view === 'overview' ? (query.trim()
-                ? <SearchResults query={query.trim()} onOpen={(id) => setEditor({ mode: 'edit', id })} onStep={openStep} />
+              : view === 'overview' ? (query.trim() || statusFilter !== 'all'
+                ? <ProjectResults query={query.trim()} filter={statusFilter} onOpen={(id) => setEditor({ mode: 'edit', id })} onStep={openStep}
+                  onShowAll={showAll} onClearFilter={clearFilter} />
                 : <AreaBoard onOpenArea={setOpenArea} />)
+              : view === 'calendar' ? <CalendarView query={query} onOpen={(id) => setEditor({ mode: 'edit', id })} onStep={openStep} />
               : view === 'archive' ? <ArchiveView query={query} onOpen={(id) => setEditor({ mode: 'edit', id })} />
-              : <AreasView />}
+              : <div className="sections"><AreasView /><ReminderSettings /><BackupSettings /></div>}
           </main>
           <RightPanel onOpen={(id) => setEditor({ mode: 'edit', id })} onNew={() => setEditor({ mode: 'new', areaId: openArea ?? undefined })} />
         </div>
@@ -108,16 +141,40 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
           projectId={editor.mode === 'edit' ? editor.id : undefined}
           defaultAreaId={editor.mode === 'new' ? editor.areaId : undefined}
           onClose={() => setEditor(null)}
+          onCreated={() => setStatusFilter('all')}
           onStep={openStep}
         />
       )}
       {stepId && <StepDrawer stepId={stepId} onClose={() => setStepId(null)} />}
-      {error && (
-        <div className="toast glass" role="alert">
-          <span>{error}</span>
-          <button className="icon-btn sm" onClick={clearError} aria-label="Bezárás"><IconX /></button>
-        </div>
-      )}
+      <div className="toasts">
+        {deleted && (
+          <div className="toast glass" role="status" key={deleted.id}>
+            <span>{deleted.label}</span>
+            <button className="btn btn-sm undo-btn" onClick={undoDelete}>Visszavonás</button>
+            <button className="icon-btn sm" onClick={dismissUndo} aria-label="Értesítés bezárása"><IconX /></button>
+          </div>
+        )}
+        {error && (
+          <div className="toast glass" role="alert">
+            <span>{error}</span>
+            <button className="icon-btn sm" onClick={clearError} aria-label="Bezárás"><IconX /></button>
+          </div>
+        )}
+      </div>
     </div>
   );
+}
+
+/** Shows when changes are still being saved, or when the connection is lost. */
+function SyncStatus() {
+  const { pending, offline } = useStore();
+  if (backend.mode === 'demo') return null;
+  if (offline)
+    return (
+      <span className="sync-pill off" role="status" title="A változásaid ezen az eszközön megmaradnak, és automatikusan mentődnek, amint újra van internet.">
+        Nincs internet{pending ? ` · ${pending} változás mentésre vár` : ''}
+      </span>
+    );
+  if (pending) return <span className="sync-pill" role="status">Mentés…</span>;
+  return null;
 }

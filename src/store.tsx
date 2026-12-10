@@ -1,65 +1,229 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { normalizeAreaColor } from './lib/palette';
+import { readCache, writeCache } from './lib/localCache';
 import { backend } from './data';
 import { uid, type User } from './data/backend';
 import { childrenOf, completionDate, isProjectDone, topSteps } from './lib/status';
 import type { Area, Data, Project, Step, Table } from './types';
 
 type Patch = { id: string } & Record<string, unknown>;
+type Ops = { insert?: [Table, object[]][]; update?: [Table, Patch[]][]; remove?: [Table, string[]][] };
+
+/** Runs one change against the backend. Every step is safe to repeat, so a failed change can be retried as a whole. */
+async function runOps(ops: Ops) {
+  for (const [t, ids] of ops.remove ?? []) await backend.remove(t, ids);
+  for (const [t, rows] of ops.insert ?? []) await backend.insert(t, rows);
+  for (const [t, rows] of ops.update ?? []) await backend.update(t, rows);
+}
+
+/** True when the request failed because there is no connection (not because the server refused it). */
+function isNetworkError(e: unknown): boolean {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
+  const msg = e instanceof Error ? e.message : String(e);
+  return /failed to fetch|load failed|networkerror|network request failed|fetch failed/i.test(msg);
+}
 
 const EMPTY: Data = { areas: [], projects: [], steps: [] };
+
+/** The last deletion, kept for a short while so it can be undone. */
+export interface Deleted {
+  id: number;
+  label: string;
+  rows: Data;
+}
+const UNDO_MS = 10_000;
+
+/** Insert operations for whole rows, in an order the database accepts (parents first). */
+function insertOps(rows: Data): Ops {
+  const steps = [...rows.steps].sort((a, b) => Number(!!a.parent_id) - Number(!!b.parent_id));
+  const insert: [Table, object[]][] = [];
+  if (rows.areas.length) insert.push(['areas', rows.areas]);
+  if (rows.projects.length) insert.push(['projects', rows.projects]);
+  if (steps.length) insert.push(['steps', steps]);
+  return { insert };
+}
 
 export interface NewStep {
   title: string;
   deadline: string | null;
 }
 
+// The demo already keeps everything in this browser; only the online version needs a local copy.
+const USE_CACHE = backend.mode === 'supabase';
+
 function useStoreValue(user: User) {
-  const [data, setData] = useState<Data>(EMPTY);
-  const [loading, setLoading] = useState(true);
+  const [cached] = useState(() => (USE_CACHE ? readCache<Ops>(user.id) : null));
+  const [data, setData] = useState<Data>(() => cached?.data ?? EMPTY);
+  const [loading, setLoading] = useState(!cached);
   const [error, setError] = useState<string | null>(null);
   const dataRef = useRef(data);
   dataRef.current = data;
 
+  // ---- Saving: changes are applied on screen at once, then saved strictly one after another ----
+  const queue = useRef<Ops[]>(cached?.queue ?? []);
+  const saving = useRef(false);
+  const editSeq = useRef(0); // bumps on every local change, so a load started earlier can't overwrite it
+  const wantRefresh = useRef(false);
+  const lastLoad = useRef(0);
+  const [pending, setPending] = useState(() => cached?.queue.length ?? 0);
+  const [offline, setOffline] = useState(() => typeof navigator !== 'undefined' && !navigator.onLine);
+
   const reload = useCallback(async () => {
+    const seq = editSeq.current;
+    lastLoad.current = Date.now();
     try {
       const d = await backend.load();
+      // A local change happened meanwhile: this snapshot is stale, try again once saving is done.
+      if (seq !== editSeq.current || queue.current.length) {
+        wantRefresh.current = true;
+        return;
+      }
       // Older rows may lack the newer fields.
       d.areas = d.areas.map((a) => ({ ...a, color: normalizeAreaColor(a.color), pos_x: a.pos_x ?? null, pos_y: a.pos_y ?? null }));
       d.steps = d.steps.map((s) => ({ ...s, label: s.label ?? '' }));
       setData(d);
       setError(null);
+      setOffline(false);
     } catch (e) {
-      setError(`Nem sikerült betölteni az adatokat: ${(e as Error).message}`);
+      if (isNetworkError(e)) setOffline(true);
+      else setError(`Nem sikerült betölteni az adatokat: ${(e as Error).message}`);
     } finally {
       setLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    setLoading(true);
-    reload();
-  }, [user.id, reload]);
-
-  /** Applies a change locally right away, then saves it; on failure shows the error and reloads. */
-  const commit = useCallback(
-    (next: Data, ops: { insert?: [Table, object[]][]; update?: [Table, Patch[]][]; remove?: [Table, string[]][] }) => {
-      setData(next);
-      (async () => {
+  const flush = useCallback(async () => {
+    if (saving.current) return;
+    saving.current = true;
+    let failed: string | null = null;
+    try {
+      while (queue.current.length) {
         try {
-          for (const [t, ids] of ops.remove ?? []) await backend.remove(t, ids);
-          for (const [t, rows] of ops.insert ?? []) await backend.insert(t, rows);
-          for (const [t, rows] of ops.update ?? []) await backend.update(t, rows);
+          await runOps(queue.current[0]);
+          queue.current.shift();
+          setPending(queue.current.length);
+          setOffline(false);
         } catch (e) {
-          setError(`Mentési hiba: ${(e as Error).message}`);
-          reload();
+          if (isNetworkError(e)) {
+            // Keep everything queued; it is retried when the connection is back.
+            setOffline(true);
+            return;
+          }
+          // The server refused the change: drop the queued changes and show the saved state again.
+          queue.current = [];
+          setPending(0);
+          failed = `Mentési hiba: ${(e as Error).message}`;
+          wantRefresh.current = true;
         }
-      })();
+      }
+    } finally {
+      saving.current = false;
+    }
+    if (wantRefresh.current && !queue.current.length) {
+      wantRefresh.current = false;
+      await reload();
+    }
+    if (failed) setError(failed); // after the reload, which would otherwise clear it
+  }, [reload]);
+
+  /** Applies a change locally right away, then queues it for saving. */
+  const commit = useCallback(
+    (next: Data, ops: Ops) => {
+      editSeq.current++;
+      setData(next);
+      queue.current.push(ops);
+      setPending(queue.current.length);
+      flush();
     },
-    [reload],
+    [flush],
   );
 
+  /** Fetches the latest data (e.g. changes made on another device), unless local changes are still being saved. */
+  const refresh = useCallback(() => {
+    if (queue.current.length || saving.current) {
+      wantRefresh.current = true;
+      return;
+    }
+    if (Date.now() - lastLoad.current < 3000) return;
+    reload();
+  }, [reload]);
+
+  useEffect(() => {
+    if (queue.current.length) flush(); // changes left unsaved last time (e.g. the app was closed offline)
+    reload();
+  }, [user.id, reload, flush]);
+
+  // Keep this device's copy up to date, including changes still waiting to be saved.
+  useEffect(() => {
+    if (USE_CACHE && !loading) writeCache(user.id, { data, queue: queue.current });
+  }, [user.id, data, pending, loading]);
+
+  useEffect(() => {
+    const onVisible = () => document.visibilityState === 'visible' && refresh();
+    const onOnline = () => {
+      setOffline(false);
+      if (queue.current.length) flush();
+      else refresh();
+    };
+    const onOffline = () => setOffline(true);
+    const onLeave = (e: BeforeUnloadEvent) => {
+      if (queue.current.length) e.preventDefault();
+    };
+    const timer = window.setInterval(() => document.visibilityState === 'visible' && refresh(), 60_000);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('beforeunload', onLeave);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('beforeunload', onLeave);
+    };
+  }, [refresh, flush]);
+
   const now = () => new Date().toISOString();
+
+  // ---------- Undoing a deletion ----------
+  const [deleted, setDeleted] = useState<Deleted | null>(null);
+  const undoSeq = useRef(0);
+  const remember = (label: string, rows: Partial<Data>) =>
+    setDeleted({ id: ++undoSeq.current, label, rows: { ...EMPTY, ...rows } });
+
+  useEffect(() => {
+    if (!deleted) return;
+    const t = window.setTimeout(() => setDeleted((cur) => (cur?.id === deleted.id ? null : cur)), UNDO_MS);
+    return () => window.clearTimeout(t);
+  }, [deleted]);
+
+  /** Adds whole rows back (only those that are not there already). */
+  const addRows = (rows: Data) => {
+    const d = dataRef.current;
+    const has = (list: { id: string }[]) => {
+      const ids = new Set(list.map((r) => r.id));
+      return (r: { id: string }) => !ids.has(r.id);
+    };
+    const add: Data = {
+      areas: rows.areas.filter(has(d.areas)),
+      projects: rows.projects.filter(has(d.projects)),
+      steps: rows.steps.filter(has(d.steps)),
+    };
+    if (!add.areas.length && !add.projects.length && !add.steps.length) return add;
+    commit(
+      { areas: [...d.areas, ...add.areas], projects: [...d.projects, ...add.projects], steps: [...d.steps, ...add.steps] },
+      insertOps(add),
+    );
+    return add;
+  };
+
+  const undoDelete = () => {
+    if (!deleted) return;
+    addRows(deleted.rows);
+    setDeleted(null);
+  };
 
   // ---------- Areas ----------
   const addArea = (a: Pick<Area, 'name' | 'icon' | 'color'>) => {
@@ -77,6 +241,8 @@ function useStoreValue(user: User) {
   const deleteArea = (id: string): string | null => {
     const d = dataRef.current;
     if (d.projects.some((p) => p.area_id === id)) return 'A területet csak akkor lehet törölni, ha nincs alatta projekt (az archívumban sem).';
+    const area = d.areas.find((a) => a.id === id);
+    if (area) remember(`„${area.name}” terület törölve`, { areas: [area] });
     commit({ ...d, areas: d.areas.filter((a) => a.id !== id) }, { remove: [['areas', [id]]] });
     return null;
   };
@@ -116,6 +282,8 @@ function useStoreValue(user: User) {
 
   const deleteProject = (id: string) => {
     const d = dataRef.current;
+    const project = d.projects.find((p) => p.id === id);
+    if (project) remember(`„${project.title}” projekt törölve`, { projects: [project], steps: d.steps.filter((s) => s.project_id === id) });
     commit(
       { ...d, projects: d.projects.filter((p) => p.id !== id), steps: d.steps.filter((s) => s.project_id !== id) },
       { remove: [['projects', [id]]] },
@@ -168,31 +336,41 @@ function useStoreValue(user: User) {
     const step = d.steps.find((s) => s.id === id);
     if (!step) return null;
     if (!step.parent_id && topSteps(d.steps, step.project_id).length <= 1) return 'Egy projektnek legalább egy lépése kell legyen.';
+    remember(`„${step.title}” ${step.parent_id ? 'allépés' : 'lépés'} törölve`, { steps: d.steps.filter((s) => s.id === id || s.parent_id === id) });
     commit({ ...d, steps: d.steps.filter((s) => s.id !== id && s.parent_id !== id) }, { remove: [['steps', [id]]] });
     return null;
+  };
+
+  /** Saves a new order for sibling steps (same project and parent), e.g. after drag and drop. */
+  const reorderSteps = (orderedIds: string[]) => {
+    const d = dataRef.current;
+    const order = new Map(orderedIds.map((id, k) => [id, k]));
+    const changed = d.steps.filter((s) => order.has(s.id) && s.sort_order !== order.get(s.id));
+    if (!changed.length) return;
+    const steps = d.steps.map((s) => (order.has(s.id) ? { ...s, sort_order: order.get(s.id)! } : s));
+    commit({ ...d, steps }, { update: [['steps', changed.map((s) => ({ id: s.id, sort_order: order.get(s.id)! }))]] });
   };
 
   const moveStep = (id: string, dir: -1 | 1) => {
     const d = dataRef.current;
     const step = d.steps.find((s) => s.id === id);
     if (!step) return;
-    const sibs = step.parent_id ? childrenOf(d.steps, step.parent_id) : topSteps(d.steps, step.project_id);
-    const i = sibs.findIndex((s) => s.id === id);
+    const ids = (step.parent_id ? childrenOf(d.steps, step.parent_id) : topSteps(d.steps, step.project_id)).map((s) => s.id);
+    const i = ids.indexOf(id);
     const j = i + dir;
-    if (j < 0 || j >= sibs.length) return;
-    [sibs[i], sibs[j]] = [sibs[j], sibs[i]];
-    const order = new Map(sibs.map((s, k) => [s.id, k]));
-    const steps = d.steps.map((s) => (order.has(s.id) ? { ...s, sort_order: order.get(s.id)! } : s));
-    commit({ ...d, steps }, { update: [['steps', sibs.map((s, k) => ({ id: s.id, sort_order: k }))]] });
+    if (j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    reorderSteps(ids);
   };
 
   const sortedAreas = useMemo(() => [...data.areas].sort((a, b) => a.sort_order - b.sort_order), [data.areas]);
 
   return {
-    user, data, areas: sortedAreas, loading, error, clearError: () => setError(null),
+    user, data, areas: sortedAreas, loading, error, clearError: () => setError(null), pending, offline,
+    deleted, undoDelete, dismissUndo: () => setDeleted(null), addRows,
     addArea, updateArea, deleteArea, moveArea,
     createProject, updateProject, deleteProject, archiveProject, restoreProject,
-    addStep, updateStep, deleteStep, moveStep,
+    addStep, updateStep, deleteStep, moveStep, reorderSteps,
   };
 }
 

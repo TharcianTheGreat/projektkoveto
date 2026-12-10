@@ -4,6 +4,9 @@ export const WARNING_DAYS = 3;
 export const WARNING_RATIO = 0.15;
 const DAY = 86_400_000;
 
+/** Most urgent first: the order of the tile dots, the area panel and the filtered list. */
+export const STATUS_ORDER: Record<Status, number> = { overdue: 0, warning: 1, progress: 2, notstarted: 3, done: 4 };
+
 export const STATUS_LABEL: Record<Status, string> = {
   done: 'Kész',
   overdue: 'Lejárt',

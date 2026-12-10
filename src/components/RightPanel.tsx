@@ -4,6 +4,7 @@ import { useStore } from '../store';
 import { STATUS_LABEL, deadlineText, projectStatus } from '../lib/status';
 import type { Status } from '../types';
 import { IconKey, IconPlus } from './Icons';
+import { InstallCard } from './InstallCard';
 
 export function RightPanel({ onOpen, onNew }: { onOpen: (id: string) => void; onNew: () => void }) {
   const { user, data, areas } = useStore();
@@ -31,6 +32,8 @@ export function RightPanel({ onOpen, onNew }: { onOpen: (id: string) => void; on
           <p className="muted small ellipsis">{backend.mode === 'demo' ? 'Demó mód · csak ebben a böngészőben' : user.email}</p>
         </div>
       </div>
+
+      <InstallCard />
 
       <div className="progress-tile">
         <p className="eyebrow">Összesített haladás</p>

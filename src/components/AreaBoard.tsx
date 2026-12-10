@@ -1,12 +1,13 @@
 import { useStore } from '../store';
 import { useEscape } from '../lib/useEscape';
-import { STATUS_LABEL, projectStatus } from '../lib/status';
+import { STATUS_LABEL, STATUS_ORDER, projectStatus } from '../lib/status';
+import {
+  NO_SEARCH_HIT, activeWithStatus, byUrgency, filterOption, inFilter, matchesQuery, type StatusFilter,
+} from '../lib/statusFilter';
 import { areaStyle } from '../lib/palette';
 import type { Step } from '../types';
 import { ProjectCard } from './ProjectCard';
 import { IconPlus, IconX } from './Icons';
-
-const STATUS_ORDER = { overdue: 0, warning: 1, progress: 2, notstarted: 3, done: 4 } as const;
 
 /** The areas as a regular grid of rounded tiles; clicking one opens its projects. */
 export function AreaBoard({ onOpenArea }: { onOpenArea: (id: string) => void }) {
@@ -81,23 +82,64 @@ export function AreaPanel({ areaId, onClose, onOpen, onStep, onNew }: {
   );
 }
 
-/** Search results: matching active projects across all areas. */
-export function SearchResults({ query, onOpen, onStep }: { query: string; onOpen: (id: string) => void; onStep: (s: Step) => void }) {
+/**
+ * The search hits and/or the projects of the chosen status, across all areas, most urgent first.
+ * Replaces the area tiles while a search text is typed or a status is chosen.
+ */
+export function ProjectResults({ query, filter, onOpen, onStep, onShowAll, onClearFilter }: {
+  query: string; filter: StatusFilter; onOpen: (id: string) => void; onStep: (s: Step) => void;
+  /** keyboard: the button was pressed with the keyboard (or a screen reader), so focus should move. */
+  onShowAll: (keyboard: boolean) => void; onClearFilter: (keyboard: boolean) => void;
+}) {
   const { data, areas } = useStore();
-  const q = query.toLowerCase();
-  const list = data.projects.filter((p) => p.status === 'active' && p.title.toLowerCase().includes(q));
-  if (!list.length) return <p className="muted center-text">Nincs a keresésnek megfelelő aktív projekt.</p>;
+  const active = activeWithStatus(data);
+  const hits = active.filter((x) => matchesQuery(x.p, query));
+  const list = hits.filter((x) => inFilter(x.st, filter)).sort(byUrgency);
+  const hidden = active.length - list.length;
+  const opt = filterOption(filter);
+
+  const showAll = <button type="button" className="btn btn-sm" onClick={(e) => onShowAll(e.detail === 0)}>Összes mutatása</button>;
+
+  if (!list.length) {
+    const [title, hint, action] =
+      query && !hits.length ? [NO_SEARCH_HIT, 'Az archivált projektek között az Archívumban kereshetsz.', showAll]
+      : query && opt ? [opt.noneInSearch, `Keresés: „${query}”`,
+        <button type="button" className="btn btn-sm" onClick={(e) => onClearFilter(e.detail === 0)}>Szűrés kikapcsolása</button>]
+      : [opt?.emptyTitle ?? NO_SEARCH_HIT, opt?.emptyHint ?? '', showAll];
+    return (
+      <div className="empty glass">
+        <p>{title}</p>
+        {hint && <p className="muted small">{hint}</p>}
+        <div className="row">{action}</div>
+      </div>
+    );
+  }
+
   return (
-    <div className="card-grid">
-      {list.map((p) => {
-        const a = areas.find((x) => x.id === p.area_id);
-        return (
-          <div key={p.id} className="search-hit">
-            <span className="eyebrow">{a?.name}</span>
-            <ProjectCard project={p} onOpen={() => onOpen(p.id)} onStep={onStep} />
-          </div>
-        );
-      })}
-    </div>
+    <>
+      <div className="filter-bar glass">
+        {opt && (
+          <span className="filter-dots" aria-hidden="true">
+            {opt.statuses.map((s) => <span key={s} className={`dot st-${s}`} />)}
+          </span>
+        )}
+        <div className="grow min0">
+          <p><b>{list.length} projekt látszik</b>{opt && ` · ${opt.only}`}{query && ` · keresés: „${query}”`}</p>
+          {hidden > 0 && <p className="muted small">További {hidden} aktív projekted most nem látszik.</p>}
+        </div>
+        {showAll}
+      </div>
+      <div className="card-grid">
+        {list.map(({ p }) => {
+          const a = areas.find((x) => x.id === p.area_id);
+          return (
+            <div key={p.id} className="search-hit">
+              <span className="eyebrow">{a?.name}</span>
+              <ProjectCard project={p} onOpen={() => onOpen(p.id)} onStep={onStep} />
+            </div>
+          );
+        })}
+      </div>
+    </>
   );
 }

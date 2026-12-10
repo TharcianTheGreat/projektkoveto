@@ -1,7 +1,9 @@
 import type { Area, Data, Project, Step, Table } from '../types';
 import { DEFAULT_AREAS, uid, type Backend, type User } from './backend';
+import { DEFAULT_REMINDER_SETTINGS, type ReminderSettings } from '../lib/reminders';
 
 const KEY = 'projektkoveto-demo-v1';
+const REMINDER_KEY = 'projektkoveto-demo-reminders';
 const DEMO_USER: User = { id: 'demo', email: 'demo@helyi', name: 'Demó felhasználó' };
 
 function isoDaysFromNow(days: number): string {
@@ -81,6 +83,7 @@ export const demoBackend: Backend = {
   async signOut() {
     try {
       localStorage.removeItem(KEY);
+      localStorage.removeItem(REMINDER_KEY);
     } catch {
       /* ignore */
     }
@@ -109,5 +112,22 @@ export const demoBackend: Backend = {
     const rec = data as unknown as Record<Table, { id: string }[]>;
     rec[table] = rec[table].filter((r) => !set.has(r.id));
     write(data);
+  },
+  async getReminderSettings() {
+    try {
+      return { ...DEFAULT_REMINDER_SETTINGS, ...JSON.parse(localStorage.getItem(REMINDER_KEY) ?? '{}') } as ReminderSettings;
+    } catch {
+      return { ...DEFAULT_REMINDER_SETTINGS };
+    }
+  },
+  async saveReminderSettings(settings: ReminderSettings) {
+    try {
+      localStorage.setItem(REMINDER_KEY, JSON.stringify(settings));
+    } catch {
+      /* ignore */
+    }
+  },
+  async sendTestReminder(): Promise<string> {
+    throw new Error('Demó módban nem megy ki e-mail. Supabase beállítása után (UTMUTATO.md, 11. lépés) működik.');
   },
 };
