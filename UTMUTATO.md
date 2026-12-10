@@ -115,10 +115,14 @@ parancsot, és a böngészőben jóváhagyod.
 2. A bal menüben válaszd ezt: **Secrets and variables → Actions**.
 3. Kattints a **New repository secret** gombra, és vegyél fel két titkot:
 
-   | Name | Secret |
+   | Name mezőbe ezt írd | Secret mezőbe ezt illeszd be |
    |---|---|
-   | `VITE_SUPABASE_URL` | a Project URL a 4. lépésből |
-   | `VITE_SUPABASE_ANON_KEY` | a publishable/anon kulcs a 4. lépésből |
+   | `VITE_SUPABASE_URL` | a 4. lépésben kimásolt **Project URL**, pl. `https://abcdefgh.supabase.co` |
+   | `VITE_SUPABASE_ANON_KEY` | a 4. lépésben kimásolt **publishable/anon kulcs**, pl. `sb_publishable_…` |
+
+   > ⚠️ A Secret mezőbe a **kimásolt értéket** illeszd be, ne a táblázat leírását.
+   > Az URL `https://`-sel kezdődik és `.supabase.co`-ra végződik; idézőjel és szóköz nélkül.
+   > Ha rossz értéket adtál meg, a titok neve melletti ceruzával (**Update**) írhatod felül.
 
 ## 9. A GitHub Pages bekapcsolása
 
@@ -229,6 +233,7 @@ cd ~/"Saját/Program Claude/projektkoveto" && npm install && npm run dev -- --po
 | Tünet | Megoldás |
 |---|---|
 | Az oldal üres, vagy „404” jelenik meg | Nézd meg az **Actions** fülön, hogy zöld-e a futás. A **Settings → Pages** alatt a forrás „GitHub Actions” legyen. |
+| Az oldal teljesen üres, a böngésző konzoljában „Invalid URL” hiba | A 8. lépés titkaiban nem a valódi érték van. Írd felül őket (ceruza ikon), majd futtasd újra a workflow-t. |
 | Az oldalon „Demó mód” felirat látszik | A 8. lépés titkai hiányoznak vagy elírtad a nevüket. Javítás után futtasd újra a workflow-t (9/3. lépés). |
 | Nem jön meg a megerősítő e-mail | Nézd meg a spam mappát, vagy várj egy órát (a beépített levelező korlátja miatt). |
 | A megerősítő link rossz oldalra visz | Ellenőrizd az 5. lépés címeit, a végén a `/` jellel együtt. |
