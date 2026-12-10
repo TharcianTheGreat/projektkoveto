@@ -1,0 +1,50 @@
+export interface Area {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  sort_order: number;
+  /** Bubble position on the board, as a 0–1 fraction of its width/height (null = automatic). */
+  pos_x: number | null;
+  pos_y: number | null;
+  created_at: string;
+}
+
+export interface Project {
+  id: string;
+  area_id: string;
+  title: string;
+  description: string;
+  /** YYYY-MM-DD */
+  deadline: string | null;
+  status: 'active' | 'archived';
+  created_at: string;
+  completed_at: string | null;
+  archived_at: string | null;
+}
+
+export interface Step {
+  id: string;
+  project_id: string;
+  parent_id: string | null;
+  title: string;
+  /** Short text shown in the step box; the title is shown when empty. */
+  label: string;
+  description: string;
+  /** YYYY-MM-DD */
+  deadline: string | null;
+  done: boolean;
+  completed_at: string | null;
+  sort_order: number;
+  created_at: string;
+}
+
+export interface Data {
+  areas: Area[];
+  projects: Project[];
+  steps: Step[];
+}
+
+export type Table = 'areas' | 'projects' | 'steps';
+
+export type Status = 'done' | 'overdue' | 'warning' | 'notstarted' | 'progress';

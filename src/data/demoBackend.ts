@@ -1,0 +1,113 @@
+import type { Area, Data, Project, Step, Table } from '../types';
+import { DEFAULT_AREAS, uid, type Backend, type User } from './backend';
+
+const KEY = 'projektkoveto-demo-v1';
+const DEMO_USER: User = { id: 'demo', email: 'demo@helyi', name: 'Demó felhasználó' };
+
+function isoDaysFromNow(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function seed(): Data {
+  const now = new Date().toISOString();
+  const areas: Area[] = DEFAULT_AREAS.map((a, i) => ({ ...a, pos_x: null, pos_y: null, id: uid(), sort_order: i, created_at: now }));
+  const byName = (n: string) => areas.find((a) => a.name === n)!.id;
+  const projects: Project[] = [];
+  const steps: Step[] = [];
+
+  const add = (area: string, title: string, deadlineIn: number | null, createdAgo: number, list: [string, boolean, string[]?][]) => {
+    const created = new Date(Date.now() - createdAgo * 86_400_000).toISOString();
+    const p: Project = {
+      id: uid(), area_id: byName(area), title, description: '', deadline: deadlineIn === null ? null : isoDaysFromNow(deadlineIn),
+      status: 'active', created_at: created, completed_at: null, archived_at: null,
+    };
+    projects.push(p);
+    list.forEach(([t, done, subs], i) => {
+      const s: Step = {
+        id: uid(), project_id: p.id, parent_id: null, title: t, label: '', description: '', deadline: null, done,
+        completed_at: done ? now : null, sort_order: i, created_at: created,
+      };
+      steps.push(s);
+      subs?.forEach((st, j) =>
+        steps.push({ ...s, id: uid(), parent_id: s.id, title: st, done: done || j === 0, completed_at: done || j === 0 ? now : null, sort_order: j }),
+      );
+    });
+  };
+
+  add('Munka', 'Éves jelentés', 2, 30, [['Adatgyűjtés', true], ['Elemzés', true], ['Vázlat', false, ['Bevezető', 'Eredmények', 'Összegzés']], ['Leadás', false]]);
+  add('Munka', 'Weboldal átalakítás', 40, 10, [['Igényfelmérés', true], ['Drótváz', false], ['Fejlesztés', false], ['Tesztelés', false], ['Élesítés', false]]);
+  add('Szolgálat', 'Karácsonyi program', 15, 20, [['Helyszín', true], ['Meghívók', true], ['Program', true]]);
+  add('Edzés', 'Félmaraton felkészülés', -3, 60, [['Alapozás', true], ['Tempófutások', false], ['Hosszú futás', false]]);
+  add('Tanulás', 'Spanyol A2', null, 5, [['Szókincs 1–5. lecke', false], ['Nyelvtan', false]]);
+  return { areas, projects, steps };
+}
+
+function read(): Data {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) return JSON.parse(raw) as Data;
+  } catch {
+    /* storage unavailable — fall through to a fresh seed */
+  }
+  const data = seed();
+  write(data);
+  return data;
+}
+
+function write(data: Data) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(data));
+  } catch {
+    /* ignore: demo data simply won't persist */
+  }
+}
+
+export const demoBackend: Backend = {
+  mode: 'demo',
+  async getUser() {
+    return DEMO_USER;
+  },
+  onAuthChange() {
+    return () => {};
+  },
+  async signIn() {},
+  async signUp() {
+    return false;
+  },
+  async resetPassword() {},
+  async updatePassword() {},
+  async signOut() {
+    try {
+      localStorage.removeItem(KEY);
+    } catch {
+      /* ignore */
+    }
+  },
+  async load() {
+    return read();
+  },
+  async insert(table: Table, rows: object[]) {
+    return this.update(table, rows as { id: string }[]);
+  },
+  async update(table: Table, rows: { id: string }[]) {
+    const data = read();
+    const list = data[table] as { id: string }[];
+    for (const row of rows as { id: string }[]) {
+      const i = list.findIndex((r) => r.id === row.id);
+      if (i >= 0) list[i] = { ...list[i], ...row };
+      else list.push(row);
+    }
+    write(data);
+  },
+  async remove(table: Table, ids: string[]) {
+    const data = read();
+    const set = new Set(ids);
+    if (table === 'projects') data.steps = data.steps.filter((s) => !set.has(s.project_id));
+    if (table === 'steps') data.steps = data.steps.filter((s) => !s.parent_id || !set.has(s.parent_id));
+    const rec = data as unknown as Record<Table, { id: string }[]>;
+    rec[table] = rec[table].filter((r) => !set.has(r.id));
+    write(data);
+  },
+};
