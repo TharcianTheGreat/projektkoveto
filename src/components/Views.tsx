@@ -87,7 +87,8 @@ export function AreasView() {
             <span className="row-actions">
               <button className="icon-btn sm" disabled={i === 0} onClick={() => moveArea(a.id, -1)} aria-label="Fel"><IconUp /></button>
               <button className="icon-btn sm" disabled={i === areas.length - 1} onClick={() => moveArea(a.id, 1)} aria-label="Le"><IconDown /></button>
-              <button className="icon-btn sm danger" aria-label="Törlés" onClick={() => {
+              <button className="icon-btn sm danger" aria-label="Törlés" onClick={(e) => {
+                if (e.detail > 1) return; // 2nd click of a double click: the next area has slid under the pointer
                 setMsg(deleteArea(a.id));
               }}><IconTrash /></button>
             </span>

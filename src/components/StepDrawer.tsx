@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useEscape } from '../lib/useEscape';
+import { useBackdropClose } from '../lib/useBackdropClose';
 import { useStore } from '../store';
 import { STATUS_LABEL, childrenOf, deadlineText, isStepDone, stepStatus, topSteps } from '../lib/status';
 import { LazyField } from './LazyField';
@@ -15,6 +16,7 @@ export function StepDrawer({ stepId, onClose }: { stepId: string; onClose: () =>
   const [newSub, setNewSub] = useState('');
   const [msg, setMsg] = useState<string | null>(null);
   useEscape(onClose);
+  const backdrop = useBackdropClose(onClose);
   if (!step) return null;
 
   const project = data.projects.find((p) => p.id === step.project_id);
@@ -33,8 +35,8 @@ export function StepDrawer({ stepId, onClose }: { stepId: string; onClose: () =>
   };
 
   return (
-    <div className="overlay" onClick={onClose}>
-      <aside className="drawer glass" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Lépés részletei">
+    <div className="overlay" {...backdrop}>
+      <aside className="drawer glass" role="dialog" aria-label="Lépés részletei">
         <header className="drawer-head">
           <div>
             <p className="eyebrow">{project?.title} · {index + 1}. lépés</p>
@@ -132,7 +134,8 @@ function SubStepRow({ step: k, index: i, readOnly }: { step: Step; index: number
       <LazyField value={k.title} required disabled={readOnly} aria-label="Allépés neve"
         onSave={(title) => store.updateStep(k.id, { title })} />
       {!readOnly && (
-        <button className="icon-btn sm danger" onClick={() => store.deleteStep(k.id)} aria-label="Törlés"><IconTrash /></button>
+        <button className="icon-btn sm danger" aria-label="Törlés"
+          onClick={(e) => e.detail < 2 && store.deleteStep(k.id)}><IconTrash /></button>
       )}
     </li>
   );

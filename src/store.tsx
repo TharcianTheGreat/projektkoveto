@@ -19,8 +19,21 @@ async function runOps(ops: Ops) {
 /** True when the request failed because there is no connection (not because the server refused it). */
 function isNetworkError(e: unknown): boolean {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
+  if ((e as { status?: number }).status === 0) return true;
   const msg = e instanceof Error ? e.message : String(e);
-  return /failed to fetch|load failed|networkerror|network request failed|fetch failed/i.test(msg);
+  return /failed to fetch|load failed|networkerror|network request failed|fetch failed|network connection was lost|internet connection appears to be offline/i.test(msg);
+}
+
+/**
+ * Why a save failed: no connection, a passing server problem (worth retrying),
+ * or a real refusal (the change itself can never be saved).
+ */
+function failureKind(e: unknown): 'offline' | 'retry' | 'refused' {
+  if (isNetworkError(e)) return 'offline';
+  const status = (e as { status?: number }).status;
+  // 401: the login is being renewed; 408/429: timeout or too many requests; 5xx: server trouble.
+  if (status === 401 || status === 408 || status === 429 || (status !== undefined && status >= 500)) return 'retry';
+  return 'refused';
 }
 
 const EMPTY: Data = { areas: [], projects: [], steps: [] };
@@ -74,7 +87,7 @@ function useStoreValue(user: User) {
     try {
       const d = await backend.load();
       // A local change happened meanwhile: this snapshot is stale, try again once saving is done.
-      if (seq !== editSeq.current || queue.current.length) {
+      if (seq !== editSeq.current || queue.current.length || saving.current) {
         wantRefresh.current = true;
         return;
       }
@@ -92,10 +105,25 @@ function useStoreValue(user: User) {
     }
   }, []);
 
+  // Retrying after a failed save: 5 s, 10 s, 20 s … at most a minute apart.
+  const retryTimer = useRef<number | undefined>(undefined);
+  const retryDelay = useRef(0);
+  const flushRef = useRef<() => void>(() => {});
+  const scheduleRetry = () => {
+    if (retryTimer.current !== undefined) return;
+    retryDelay.current = Math.min(60_000, retryDelay.current ? retryDelay.current * 2 : 5_000);
+    retryTimer.current = window.setTimeout(() => {
+      retryTimer.current = undefined;
+      flushRef.current();
+    }, retryDelay.current);
+  };
+  useEffect(() => () => window.clearTimeout(retryTimer.current), []);
+
   const flush = useCallback(async () => {
     if (saving.current) return;
     saving.current = true;
-    let failed: string | null = null;
+    let refused = 0;
+    let lastReason = '';
     try {
       while (queue.current.length) {
         try {
@@ -103,16 +131,20 @@ function useStoreValue(user: User) {
           queue.current.shift();
           setPending(queue.current.length);
           setOffline(false);
+          retryDelay.current = 0;
         } catch (e) {
-          if (isNetworkError(e)) {
-            // Keep everything queued; it is retried when the connection is back.
-            setOffline(true);
+          const kind = failureKind(e);
+          if (kind !== 'refused') {
+            // Keep everything queued and try again a bit later (and at once when the connection is back).
+            if (kind === 'offline') setOffline(true);
+            scheduleRetry();
             return;
           }
-          // The server refused the change: drop the queued changes and show the saved state again.
-          queue.current = [];
-          setPending(0);
-          failed = `Mentési hiba: ${(e as Error).message}`;
+          // The server refused this one change: drop only this one, keep saving the others.
+          queue.current.shift();
+          setPending(queue.current.length);
+          refused++;
+          lastReason = (e as Error).message;
           wantRefresh.current = true;
         }
       }
@@ -123,8 +155,14 @@ function useStoreValue(user: User) {
       wantRefresh.current = false;
       await reload();
     }
-    if (failed) setError(failed); // after the reload, which would otherwise clear it
+    // Shown after the reload, which would otherwise clear it.
+    if (refused)
+      setError(
+        `${refused === 1 ? 'Egy változtatást' : `${refused} változtatást`} a szerver nem fogadott el, ezért nem lett elmentve ` +
+          `(${lastReason}). A többi változtatásod elmentődött; a képernyő most a mentett állapotot mutatja.`,
+      );
   }, [reload]);
+  flushRef.current = flush;
 
   /** Applies a change locally right away, then queues it for saving. */
   const commit = useCallback(
@@ -142,15 +180,21 @@ function useStoreValue(user: User) {
   const refresh = useCallback(() => {
     if (queue.current.length || saving.current) {
       wantRefresh.current = true;
+      // A save that failed earlier is tried again now (the browser may not report a lost connection).
+      if (!saving.current) flush();
       return;
     }
     if (Date.now() - lastLoad.current < 3000) return;
     reload();
-  }, [reload]);
+  }, [reload, flush]);
 
   useEffect(() => {
-    if (queue.current.length) flush(); // changes left unsaved last time (e.g. the app was closed offline)
-    reload();
+    if (queue.current.length) {
+      // Changes left unsaved last time (e.g. the app was closed offline): save them first, then load,
+      // so the loaded data already contains them.
+      wantRefresh.current = true;
+      flush();
+    } else reload();
   }, [user.id, reload, flush]);
 
   // Keep this device's copy up to date, including changes still waiting to be saved.

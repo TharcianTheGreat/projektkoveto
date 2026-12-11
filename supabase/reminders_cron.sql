@@ -2,7 +2,8 @@
 -- Akkor futtasd (SQL Editor → New query → beillesztés → Run), amikor a „deadline-reminders”
 -- függvény már telepítve van, és a titkok be vannak állítva (UTMUTATO.md, 11. lépés).
 --
--- Előtte cseréld ki a két helyőrzőt:
+-- A két helyőrzőt a Supabase SQL szerkesztőjébe bemásolva cseréld ki, NE ebben a fájlban
+-- (a kód nyilvános a GitHubon, a titok így oda is felkerülne):
 --   PROJEKT-AZONOSITO  → a Supabase projekted azonosítója (a projekt címében: https://PROJEKT-AZONOSITO.supabase.co)
 --   IDE-A-CRON-TITKOT  → ugyanaz a CRON_SECRET, amit az Edge Functions → Secrets alatt megadtál
 

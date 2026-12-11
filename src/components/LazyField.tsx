@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 
-/** A text input / textarea that saves on blur (or Enter for inputs) instead of on every keystroke. */
+/**
+ * A text input / textarea that saves on blur (or Enter for inputs) instead of on every keystroke.
+ * If the field disappears while you are typing (e.g. Escape closes the dialog), it saves too,
+ * because the browser does not report a blur for a removed field.
+ */
 export function LazyField({
   value, onSave, multiline, required, ...rest
 }: {
@@ -21,20 +25,34 @@ export function LazyField({
     if (!editing.current) setV(value);
   }, [value]);
 
+  // The latest values, for saving from the unmount cleanup below.
+  const latest = useRef({ v, value, onSave, multiline, required });
+  latest.current = { v, value, onSave, multiline, required };
+
   const commit = () => {
     editing.current = false;
-    const next = multiline ? v : v.trim();
-    if (required && !next) return setV(value);
-    if (next !== value) onSave(next);
+    const cur = latest.current;
+    const next = cur.multiline ? cur.v : cur.v.trim();
+    if (cur.required && !next) return setV(cur.value);
+    if (next !== cur.value) cur.onSave(next);
   };
 
-  if (multiline)
-    return <textarea {...rest} value={v} onFocus={() => { editing.current = true; }} onChange={(e) => setV(e.target.value)} onBlur={commit} />;
+  // Save unsaved typing when the field is removed (dialog closed with Escape, item switched…).
+  useEffect(() => () => {
+    if (editing.current) commit();
+  }, []);
+
+  const common = {
+    ...rest,
+    value: v,
+    onFocus: () => { editing.current = true; },
+    onBlur: commit,
+  };
+  if (multiline) return <textarea {...common} onChange={(e) => setV(e.target.value)} />;
   return (
-    <input {...rest} value={v} onFocus={() => { editing.current = true; }} onChange={(e) => setV(e.target.value)} onBlur={commit}
+    <input {...common} onChange={(e) => setV(e.target.value)}
       onKeyDown={(e) => {
         if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-        if (e.key === 'Escape') setV(value);
       }} />
   );
 }

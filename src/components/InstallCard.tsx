@@ -7,11 +7,22 @@ const DISMISS_KEY = 'projektkoveto-install-dismissed';
 /** Offers to put the app on the home screen (own icon, own window, works offline). */
 export function InstallCard() {
   const mode = useSyncExternalStore(subscribeInstall, installMode);
-  const [dismissed, setDismissed] = useState(() => localStorage.getItem(DISMISS_KEY) === '1');
+  // Storage can be blocked (e.g. Safari "Block all cookies"); that must not crash the app.
+  const [dismissed, setDismissed] = useState(() => {
+    try {
+      return localStorage.getItem(DISMISS_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
   if (!mode || dismissed) return null;
 
   const dismiss = () => {
-    localStorage.setItem(DISMISS_KEY, '1');
+    try {
+      localStorage.setItem(DISMISS_KEY, '1');
+    } catch {
+      /* blocked storage: hide it for now only */
+    }
     setDismissed(true);
   };
 

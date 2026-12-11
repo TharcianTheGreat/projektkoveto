@@ -19,9 +19,9 @@ export const DEFAULT_REMINDER_SETTINGS: ReminderSettings = {
   time_zone: 'Europe/Budapest',
 };
 
-interface AreaLike { id: string; name: string }
-interface ProjectLike { id: string; area_id: string; title: string; deadline: string | null; status: string }
-interface StepLike { id: string; project_id: string; parent_id: string | null; title: string; deadline: string | null; done: boolean }
+export interface AreaLike { id: string; name: string }
+export interface ProjectLike { id: string; area_id: string; title: string; deadline: string | null; status: string }
+export interface StepLike { id: string; project_id: string; parent_id: string | null; title: string; deadline: string | null; done: boolean }
 
 export interface ReminderItem {
   kind: 'project' | 'step';

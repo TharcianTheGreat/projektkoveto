@@ -65,8 +65,37 @@ lássa, és hogy minden új felhasználó megkapja a 7 kezdő területet.
    `http://localhost:5180/` (ez a gépeden való teszteléshez kell).
 4. Kattints a **Save** gombra.
 
-> A Supabase beépített levelezője óránként csak néhány e-mailt küld (megerősítés, jelszó-visszaállítás).
-> Néhány felhasználónál ez bőven elég. Ha többen lesztek, később beköthető egy saját levelező (SMTP).
+### 5/b. Levélküldés a regisztrációhoz (fontos, ha rajtad kívül más is használja)
+
+> ⚠️ A Supabase beépített levelezője **csak a Supabase-projekt saját csapattagjainak** küld levelet
+> (és nekik is legfeljebb óránként 2-t). A családtagjaid tehát **nem kapnák meg** a megerősítő levelet,
+> és nem tudnának belépni. Válassz az alábbi két megoldás közül.
+
+**A) Egyszerű megoldás: megerősítő levél nélkül** (családi használatra elég)
+1. A Supabase-ben: **Authentication → Sign In / Providers → Email**. Kapcsold ki a **Confirm email** kapcsolót, majd **Save**.
+   Így a regisztráció után azonnal be lehet lépni, levél nélkül.
+2. Amikor mindenki regisztrált, ugyanezen az oldalon (**User Signups** rész) kapcsold ki az
+   **Allow new users to sign up** kapcsolót. Így idegenek nem tudnak fiókot nyitni.
+   Ha később új családtag jön, kapcsold vissza, amíg regisztrál.
+3. Hátránya: az „Elfelejtett jelszó” levél továbbra sem érkezik meg másnak. Ha kell, használd a B) megoldást.
+
+**B) Teljes megoldás: saját levelező (SMTP) Gmaillel**
+1. A Google-fiókodban kapcsold be a **kétlépcsős azonosítást**, majd a <https://myaccount.google.com/apppasswords>
+   oldalon készíts egy **alkalmazásjelszót** (név: `projektkoveto`). Egy 16 betűs jelszót kapsz. Ezt csak a következő
+   pontban használd, ne küldd el senkinek, nekem se.
+2. A Supabase-ben: **Authentication → Emails → SMTP Settings**, kapcsold be az **Enable custom SMTP** kapcsolót:
+
+   | Mező | Érték |
+   |---|---|
+   | Sender email | a Gmail-címed |
+   | Sender name | `Projektkövető` |
+   | Host | `smtp.gmail.com` |
+   | Port number | `465` |
+   | Username | a Gmail-címed |
+   | Password | az alkalmazásjelszó (szóközök nélkül) |
+
+3. **Save**. Ezután a megerősítő és a jelszó-visszaállító levelek bárkinek megérkeznek, a te címedről.
+   (Ha van saját domained, a Resend is használható itt, lásd a Resend „Send with Supabase SMTP” leírását.)
 
 ## 6. GitHub tároló (repository) létrehozása  🤖
 
@@ -197,11 +226,15 @@ cd ~/"Saját/Program Claude/projektkoveto" && npx supabase functions deploy dead
 **5. Próba.** Az alkalmazásban: **Beállítások → Határidő-emlékeztető → Próba e-mail küldése most**.
 Pár percen belül meg kell érkeznie (nézd meg a levélszemét mappát is). Ha hibát ír ki, lásd a táblázatot a végén.
 
-**6. A napi ütemezés.** Nyisd meg a `supabase/reminders_cron.sql` fájlt, és cseréld ki benne a két helyőrzőt:
+**6. A napi ütemezés.** Nyisd meg a `supabase/reminders_cron.sql` fájlt, másold ki a **teljes** tartalmát, és illeszd be
+a Supabase **SQL Editor**ébe (**New query**). **Ott, a Supabase szerkesztőjében** cseréld ki a két helyőrzőt:
 - `PROJEKT-AZONOSITO`: ugyanaz, mint a 4. pontban;
 - `IDE-A-CRON-TITKOT`: a 3. pontban megadott `CRON_SECRET`.
 
-Ezután futtasd le a Supabase **SQL Editor**ében. Minden reggel 6-kor (nyáron 7-kor) fut.
+> ⚠️ A titkot **ne** írd bele a gépeden lévő fájlba, és ha mégis megtörtént, ne mentsd el! A kód nyilvános a GitHubon,
+> a következő feltöltéssel a titok is nyilvános lenne, és bárki éjszakai leveleket küldhetne vele.
+
+Ezután kattints a **Run** gombra. Minden reggel 6-kor (nyáron 7-kor) fut.
 A futásokat a Supabase-ben az **Integrations → Cron** alatt láthatod.
 
 **7. Bekapcsolás.** Az alkalmazásban: **Beállítások → Napi e-mail emlékeztető** kapcsoló. Itt azt is beállíthatod,
@@ -235,7 +268,8 @@ cd ~/"Saját/Program Claude/projektkoveto" && npm install && npm run dev -- --po
 | Az oldal üres, vagy „404” jelenik meg | Nézd meg az **Actions** fülön, hogy zöld-e a futás. A **Settings → Pages** alatt a forrás „GitHub Actions” legyen. |
 | Az oldal teljesen üres, a böngésző konzoljában „Invalid URL” hiba | A 8. lépés titkaiban nem a valódi érték van. Írd felül őket (ceruza ikon), majd futtasd újra a workflow-t. |
 | Az oldalon „Demó mód” felirat látszik | A 8. lépés titkai hiányoznak vagy elírtad a nevüket. Javítás után futtasd újra a workflow-t (9/3. lépés). |
-| Nem jön meg a megerősítő e-mail | Nézd meg a spam mappát, vagy várj egy órát (a beépített levelező korlátja miatt). |
+| Nem jön meg a megerősítő e-mail | A beépített levelező csak a Supabase-projekt csapattagjainak küld, óránként 2 levelet. Lásd az 5/b. lépést. Ha beállítottad, nézd meg a spam mappát is. |
+| „Email address not authorized” hiba | Ugyanez az ok: az 5/b. lépés hiányzik. |
 | A megerősítő link rossz oldalra visz | Ellenőrizd az 5. lépés címeit, a végén a `/` jellel együtt. |
 | „Mentési hiba” üzenet | Futott a 3. lépés SQL-je? Futtasd le újra, nem okoz gondot. |
 | „Az e-mail küldő még nincs telepítve” | A 11/4. pont hiányzik, vagy más projektbe telepítetted. |

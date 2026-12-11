@@ -1,6 +1,15 @@
 import type { Data, Table } from '../types';
 import type { ReminderSettings } from '../lib/reminders';
 
+/** A failed request, with the HTTP status when there was a response (0 or undefined: no connection). */
+export class BackendError extends Error {
+  status?: number;
+  constructor(message: string, status?: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 export interface User {
   id: string;
   email: string;

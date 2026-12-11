@@ -1,6 +1,6 @@
 import { createClient, type User as SbUser } from '@supabase/supabase-js';
 import type { Area, Data, Project, Step, Table } from '../types';
-import type { Backend, User } from './backend';
+import { BackendError, type Backend, type User } from './backend';
 import { DEFAULT_REMINDER_SETTINGS, type ReminderSettings } from '../lib/reminders';
 
 function toUser(u: SbUser | null | undefined): User | null {
@@ -9,10 +9,12 @@ function toUser(u: SbUser | null | undefined): User | null {
   return { id: u.id, email: u.email ?? '', name };
 }
 
-function check<T>(res: { data: T; error: { message: string } | null }): T {
-  if (res.error) throw new Error(res.error.message);
+function check<T>(res: { data: T; error: { message: string } | null; status?: number }): T {
+  if (res.error) throw new BackendError(res.error.message, res.status);
   return res.data;
 }
+
+const PAGE = 1000; // Supabase returns at most 1000 rows per request by default
 
 export function createSupabaseBackend(url: string, anonKey: string): Backend {
   const sb = createClient(url, anonKey);
@@ -40,7 +42,12 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
       return null;
     },
     onAuthChange(cb) {
-      const { data } = sb.auth.onAuthStateChange((_e, session) => cb(toUser(session?.user)));
+      const { data } = sb.auth.onAuthStateChange((event, session) => {
+        // Offline, renewing an expired login fails and supabase reports "no session" without signing out.
+        // Only a real sign-out may send the user back to the login screen; the login is renewed once online.
+        if (!session && event !== 'SIGNED_OUT') return;
+        cb(toUser(session?.user));
+      });
       return () => data.subscription.unsubscribe();
     },
     async signIn(email, password) {
@@ -67,24 +74,41 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
       if (error) throw new Error(error.message);
     },
     async signOut() {
-      await sb.auth.signOut();
+      // 'local': only this device logs out (the phone stays logged in when the laptop logs out).
+      const { error } = await sb.auth.signOut({ scope: 'local' });
+      if (error) {
+        // Without internet supabase keeps the login. Forget it on this device anyway,
+        // so the next person opening the app here is not logged in as this user.
+        sb.auth.stopAutoRefresh();
+        localStorage.removeItem(storageKey);
+        localStorage.removeItem(`${storageKey}-code-verifier`);
+      }
     },
     async load(): Promise<Data> {
-      const [areas, projects, steps] = await Promise.all([
-        sb.from('areas').select('*'),
-        sb.from('projects').select('*'),
-        sb.from('steps').select('*'),
-      ]);
-      return {
-        areas: check(areas) as Area[],
-        projects: check(projects) as Project[],
-        steps: check(steps) as Step[],
+      // Page through the rows: one request returns at most 1000, and the rest would silently be missing.
+      const all = async (table: Table) => {
+        const rows: unknown[] = [];
+        for (let from = 0; ; from += PAGE) {
+          const page = check(await sb.from(table).select('*').order('id').range(from, from + PAGE - 1)) as unknown[];
+          rows.push(...page);
+          if (page.length < PAGE) return rows;
+        }
       };
+      const [areas, projects, steps] = await Promise.all([all('areas'), all('projects'), all('steps')]);
+      return { areas: areas as Area[], projects: projects as Project[], steps: steps as Step[] };
     },
     async insert(table: Table, rows: object[]) {
       if (!rows.length) return;
-      // upsert: a retried insert (after a dropped connection) must not fail on an already saved row
-      check(await sb.from(table).upsert(rows));
+      // Rows loaded from the server carry user_id, newly made ones don't. Leave it out everywhere:
+      // the database fills it in from the login, and a mixed list would otherwise send an empty owner.
+      const clean = rows.map((r) => {
+        const rest = { ...(r as Record<string, unknown>) };
+        delete rest.user_id;
+        return rest;
+      });
+      // upsert: a retried insert (after a dropped connection) must not fail on an already saved row.
+      // defaultToNull false: a missing field gets the database default instead of NULL.
+      check(await sb.from(table).upsert(clean, { defaultToNull: false }));
     },
     async update(table: Table, rows) {
       const results = await Promise.all(rows.map(({ id, ...patch }) => sb.from(table).update(patch).eq('id', id)));

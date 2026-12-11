@@ -1,5 +1,6 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useEscape } from '../lib/useEscape';
+import { useBackdropClose } from '../lib/useBackdropClose';
 import { useStore, type NewStep } from '../store';
 import { STATUS_LABEL, isStepDone, projectStatus, topSteps } from '../lib/status';
 import type { Step } from '../types';
@@ -13,12 +14,19 @@ import { useSortItem } from '../lib/useSortItem';
 export function ProjectEditor({
   projectId, defaultAreaId, onClose, onCreated, onStep,
 }: { projectId?: string; defaultAreaId?: string; onClose: () => void; onCreated?: () => void; onStep: (s: Step) => void }) {
-  useEscape(onClose);
+  // A half-filled new project is only in this form: ask before Escape or a backdrop click throws it away.
+  const dirty = useRef(false);
+  const closeGently = () => {
+    if (dirty.current && !confirm('Elveted az új projektet? A beírt adatok elvesznek.')) return;
+    onClose();
+  };
+  useEscape(closeGently);
+  const backdrop = useBackdropClose(closeGently);
   return (
-    <div className="overlay center" onClick={onClose}>
-      <div className="modal glass" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={projectId ? 'Projekt szerkesztése' : 'Új projekt'}>
+    <div className="overlay center" {...backdrop}>
+      <div className="modal glass" role="dialog" aria-label={projectId ? 'Projekt szerkesztése' : 'Új projekt'}>
         {projectId ? <EditForm projectId={projectId} onClose={onClose} onStep={onStep} />
-          : <CreateForm defaultAreaId={defaultAreaId} onClose={onClose} onCreated={onCreated} />}
+          : <CreateForm defaultAreaId={defaultAreaId} onClose={onClose} onCreated={onCreated} dirty={dirty} />}
       </div>
     </div>
   );
@@ -42,7 +50,9 @@ function NewStepRow({ id, index, canDrag, children }: { id: string; index: numbe
   );
 }
 
-function CreateForm({ defaultAreaId, onClose, onCreated }: { defaultAreaId?: string; onClose: () => void; onCreated?: () => void }) {
+function CreateForm({ defaultAreaId, onClose, onCreated, dirty }: {
+  defaultAreaId?: string; onClose: () => void; onCreated?: () => void; dirty: RefObject<boolean>;
+}) {
   const { areas, createProject } = useStore();
   const [title, setTitle] = useState('');
   const [areaId, setAreaId] = useState(defaultAreaId ?? areas[0]?.id ?? '');
@@ -53,6 +63,7 @@ function CreateForm({ defaultAreaId, onClose, onCreated }: { defaultAreaId?: str
   const focusIdx = useRef(-1);
 
   const validSteps = steps.filter((s) => s.title.trim());
+  dirty.current = !!(title.trim() || description.trim() || deadline || validSteps.length);
   const ok = title.trim() && areaId && validSteps.length > 0;
 
   const submit = () => {
@@ -120,7 +131,7 @@ function CreateForm({ defaultAreaId, onClose, onCreated }: { defaultAreaId?: str
               <input type="date" value={s.deadline ?? ''} aria-label="Lépés határideje"
                 onChange={(e) => setStep(i, { deadline: e.target.value || null })} />
               <button type="button" className="icon-btn sm danger" disabled={steps.length === 1} aria-label="Lépés törlése"
-                onClick={() => setSteps(steps.filter((_, k) => k !== i))}><IconTrash /></button>
+                onClick={(e) => e.detail < 2 && setSteps(steps.filter((_, k) => k !== i))}><IconTrash /></button>
             </NewStepRow>
           ))}
         </ol>
@@ -246,7 +257,8 @@ function EditStepRow({ step: s, index: i, readOnly, onStep, onMsg }: {
         Részletek{subCount ? ` · ${subCount} allépés` : ''}
       </button>
       {!readOnly && (
-        <button type="button" className="icon-btn sm danger" aria-label="Törlés" onClick={() => {
+        <button type="button" className="icon-btn sm danger" aria-label="Törlés" onClick={(e) => {
+          if (e.detail > 1) return; // 2nd click of a double click: the next step has slid under the pointer
           onMsg(store.deleteStep(s.id));
         }}><IconTrash /></button>
       )}

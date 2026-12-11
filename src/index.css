@@ -196,7 +196,7 @@ input[type="date"] { color-scheme: light; }
 .area-title .area-swatch { width: 40px; height: 40px; border-radius: 14px; }
 .area-title h2 { font-size: 26px; font-weight: 800; }
 .count { font-size: 12px; font-weight: 700; color: var(--muted); background: var(--surface-2); border-radius: 999px; padding: 2px 9px; }
-.search-hit { display: flex; flex-direction: column; gap: 6px; }
+.search-hit { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 
 /* Status filter: a pill-shaped drop-down next to the search box, and the bar above the filtered list */
 .status-filter { position: relative; flex: none; display: flex; height: 42px; border-radius: 999px; }
@@ -238,8 +238,8 @@ input[type="date"] { color-scheme: light; }
 .card:hover { transform: translateY(-2px); box-shadow: 0 18px 30px -20px rgba(70, 50, 25, .6); }
 .card.st-notstarted { border-color: var(--line); }
 .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-.card-head h3 { font-size: 18px; font-weight: 700; line-height: 1.25; }
-.card-current { font-size: 13px; opacity: .8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-head h3 { font-size: 18px; font-weight: 700; line-height: 1.25; min-width: 0; overflow-wrap: anywhere; }
+.card-current { min-width: 0; font-size: 13px; opacity: .8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-current b { font-weight: 700; }
 .card-foot { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; flex-wrap: wrap; }
 .card-foot .muted { display: inline-flex; align-items: center; gap: 5px; color: inherit; opacity: .7; }
@@ -607,7 +607,7 @@ li.dragging { background: var(--surface); border-radius: 14px; box-shadow: 0 14p
   .toasts { bottom: calc(96px + env(safe-area-inset-bottom)); }
 
   .right { grid-template-columns: minmax(0, 1fr); grid-template-areas: "install" "progress" "stats" "upcoming" "profile" "pw"; }
-  .card-grid { grid-template-columns: 1fr; }
+  .card-grid { grid-template-columns: minmax(0, 1fr); }
   .tile-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
   .area-tile { min-height: 156px; padding: 14px; }
   .tile-num { font-size: 42px; }

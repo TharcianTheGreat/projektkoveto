@@ -28,7 +28,8 @@ export default function App() {
   if (user === undefined) return <div className="splash"><div className="logo big"><span /></div></div>;
   if (!user) return <AuthScreen />;
   return (
-    <StoreProvider user={user}>
+    // key: another user gets a fresh store (no leftover data, queue or undo from the previous one)
+    <StoreProvider key={user.id} user={user}>
       <Shell onSignOut={async () => {
         if (backend.mode === 'demo') {
           if (!confirm('Demó módban a kijelentkezés visszaállítja a mintaadatokat. Folytatod?')) return;
@@ -40,6 +41,7 @@ export default function App() {
         if (unsaved && !confirm(`${unsaved} változás még nincs elmentve (nincs internet). Ha most kilépsz, ezek elvesznek. Kilépsz?`)) return;
         clearCaches();
         await backend.signOut();
+        clearCaches(); // a save that finished meanwhile may have written the local copy again
         setUser(null);
       }} />
     </StoreProvider>

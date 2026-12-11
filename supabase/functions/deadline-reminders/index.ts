@@ -15,7 +15,8 @@
 
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import {
-  DEFAULT_REMINDER_SETTINGS, buildDigest, digestCount, renderDigestEmail, todayIn, type ReminderSettings,
+  DEFAULT_REMINDER_SETTINGS, buildDigest, digestCount, renderDigestEmail, todayIn,
+  type AreaLike, type ProjectLike, type ReminderSettings, type StepLike,
 } from '../_shared/reminders.ts';
 
 const cors = {
@@ -46,21 +47,35 @@ async function sendEmail(to: string, mail: { subject: string; text: string; html
   if (!res.ok) throw new Error(`Az e-mail küldése nem sikerült (${res.status}): ${await res.text()}`);
 }
 
+const PAGE = 1000; // egy lekérdezés legfeljebb 1000 sort ad vissza
+
+/** Egy tábla összes sora az adott felhasználótól, 1000-es adagokban (különben a többi csendben kimaradna). */
+async function allRows<T>(db: SupabaseClient, table: string, columns: string, userId: string, activeOnly = false): Promise<T[]> {
+  const rows: T[] = [];
+  for (let from = 0; ; from += PAGE) {
+    let q = db.from(table).select(columns).eq('user_id', userId);
+    if (activeOnly) q = q.eq('status', 'active');
+    const { data, error } = await q.order('id').range(from, from + PAGE - 1);
+    if (error) throw new Error(error.message);
+    rows.push(...((data ?? []) as T[]));
+    if (!data || data.length < PAGE) return rows;
+  }
+}
+
 /** Egy felhasználó összefoglalója; null, ha nincs benne semmi és nem próba-küldés. */
 async function digestFor(db: SupabaseClient, userId: string, s: ReminderSettings, force: boolean) {
   const [areas, projects, steps, user] = await Promise.all([
-    db.from('areas').select('id, name').eq('user_id', userId),
-    db.from('projects').select('id, area_id, title, deadline, status').eq('user_id', userId).eq('status', 'active'),
-    db.from('steps').select('id, project_id, parent_id, title, deadline, done').eq('user_id', userId),
+    allRows<AreaLike>(db, 'areas', 'id, name', userId),
+    allRows<ProjectLike>(db, 'projects', 'id, area_id, title, deadline, status', userId, true),
+    allRows<StepLike>(db, 'steps', 'id, project_id, parent_id, title, deadline, done', userId),
     db.auth.admin.getUserById(userId),
   ]);
-  const err = areas.error ?? projects.error ?? steps.error ?? user.error;
-  if (err) throw new Error(err.message);
+  if (user.error) throw new Error(user.error.message);
   const email = user.data.user?.email;
   if (!email) return null;
 
   const today = todayIn(s.time_zone);
-  const digest = buildDigest({ areas: areas.data ?? [], projects: projects.data ?? [], steps: steps.data ?? [] }, s, today);
+  const digest = buildDigest({ areas, projects, steps }, s, today);
   if (!digestCount(digest) && !force) return null;
 
   const name = (user.data.user?.user_metadata?.name as string | undefined) || email.split('@')[0];

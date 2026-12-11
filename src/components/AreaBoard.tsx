@@ -1,5 +1,6 @@
 import { useStore } from '../store';
 import { useEscape } from '../lib/useEscape';
+import { useBackdropClose } from '../lib/useBackdropClose';
 import { STATUS_LABEL, STATUS_ORDER, projectStatus } from '../lib/status';
 import {
   NO_SEARCH_HIT, activeWithStatus, byUrgency, filterOption, inFilter, matchesQuery, type StatusFilter,
@@ -45,6 +46,7 @@ export function AreaPanel({ areaId, onClose, onOpen, onStep, onNew }: {
 }) {
   const { data, areas } = useStore();
   useEscape(onClose);
+  const backdrop = useBackdropClose(onClose);
   const area = areas.find((a) => a.id === areaId);
   if (!area) return null;
   const list = data.projects
@@ -53,8 +55,8 @@ export function AreaPanel({ areaId, onClose, onOpen, onStep, onNew }: {
     .sort((a, b) => STATUS_ORDER[a.st] - STATUS_ORDER[b.st] || (a.p.deadline ?? '9').localeCompare(b.p.deadline ?? '9'));
 
   return (
-    <div className="overlay center" onClick={onClose}>
-      <div className="area-panel glass" style={areaStyle(area)} onClick={(e) => e.stopPropagation()}
+    <div className="overlay center" {...backdrop}>
+      <div className="area-panel glass" style={areaStyle(area)}
         role="dialog" aria-label={`${area.name} projektjei`}>
         <header className="modal-head">
           <div className="area-title">
