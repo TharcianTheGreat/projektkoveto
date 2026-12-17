@@ -13,15 +13,17 @@ create extension if not exists pg_net;
 -- Ha korábban már ütemezted, előbb töröljük a régit (első futtatáskor ez nem csinál semmit).
 select cron.unschedule(jobid) from cron.job where jobname = 'projektkoveto-emlekezteto';
 
--- Minden nap 5:00-kor (UTC) = magyar idő szerint reggel 6-kor (télen) / 7-kor (nyáron).
+-- Óránként fut; a levél mindenkinek a saját helyi ideje szerint reggel 6 után megy ki, naponta egyszer.
 select cron.schedule(
   'projektkoveto-emlekezteto',
-  '0 5 * * *',
+  '0 * * * *',
   $$
   select net.http_post(
     url := 'https://PROJEKT-AZONOSITO.supabase.co/functions/v1/deadline-reminders',
     headers := jsonb_build_object('Content-Type', 'application/json', 'x-cron-secret', 'IDE-A-CRON-TITKOT'),
-    body := '{}'::jsonb
+    body := '{}'::jsonb,
+    -- 2 perc: sok felhasználónál a küldés tovább tart, mint az alapértelmezett 5 másodperc.
+    timeout_milliseconds := 120000
   );
   $$
 );

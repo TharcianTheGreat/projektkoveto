@@ -9,7 +9,10 @@ export default defineConfig({
     react(),
     // Makes the app installable (home-screen icon, own window) and lets it open without internet.
     VitePWA({
-      registerType: 'autoUpdate',
+      // 'prompt': a new version waits until the user presses "Frissítés" (see UpdatePrompt),
+      // so the page never reloads in the middle of typing.
+      registerType: 'prompt',
+      injectRegister: false,
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       manifest: {
         name: 'Projektkövető',

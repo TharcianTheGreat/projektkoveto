@@ -1,6 +1,7 @@
 import { useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import { useStore } from '../store';
-import { STATUS_LABEL, daysLeft, isStepDone, projectStatus, stepStatus, todayISO, topSteps } from '../lib/status';
+import { STATUS_LABEL, daysLeft, isStepDone, projectStatus, stepStatus, topSteps } from '../lib/status';
+import { useToday } from '../lib/useToday';
 import { areaStyle } from '../lib/palette';
 import type { Area, Project, Status, Step } from '../types';
 import { IconLeft, IconRight } from './Icons';
@@ -40,6 +41,7 @@ function dayTitle(date: string): string {
 
 function useEvents(query: string): CalEvent[] {
   const { data, areas } = useStore();
+  const today = useToday();
   return useMemo(() => {
     const q = query.trim().toLowerCase();
     const out: CalEvent[] = [];
@@ -47,7 +49,7 @@ function useEvents(query: string): CalEvent[] {
       if (p.status !== 'active') continue;
       const area = areas.find((a) => a.id === p.area_id);
       const pMatch = !q || p.title.toLowerCase().includes(q);
-      const pStatus = projectStatus(p, data.steps);
+      const pStatus = projectStatus(p, data.steps, today);
       if (p.deadline && pMatch) {
         out.push({ key: p.id, date: p.deadline, kind: 'project', title: p.title, project: '', area, status: pStatus, done: pStatus === 'done', projectId: p.id });
       }
@@ -56,13 +58,13 @@ function useEvents(query: string): CalEvent[] {
       for (const s of data.steps) {
         if (s.project_id !== p.id || !s.deadline) continue;
         if (!pMatch && !s.title.toLowerCase().includes(q)) continue;
-        const st = stepStatus(s, data.steps, s.id === current?.id);
+        const st = stepStatus(s, data.steps, s.id === current?.id, today);
         out.push({ key: s.id, date: s.deadline, kind: 'step', title: s.title, project: p.title, area, status: st, done: st === 'done', projectId: p.id, step: s });
       }
     }
     // Projects before steps on the same day, then alphabetical.
     return out.sort((a, b) => a.date.localeCompare(b.date) || (a.kind === b.kind ? a.title.localeCompare(b.title, 'hu') : a.kind === 'project' ? -1 : 1));
-  }, [data, areas, query]);
+  }, [data, areas, query, today]);
 }
 
 type Mode = 'month' | 'list';
@@ -70,7 +72,7 @@ type Mode = 'month' | 'list';
 export function CalendarView({ query, onOpen, onStep }: { query: string; onOpen: (id: string) => void; onStep: (s: Step) => void }) {
   const { data } = useStore();
   const events = useEvents(query);
-  const today = todayISO();
+  const today = useToday();
   const [mode, setMode] = useState<Mode>(() => (window.matchMedia('(max-width: 760px)').matches ? 'list' : 'month'));
   const [month, setMonth] = useState(() => today.slice(0, 7));
   const [selected, setSelected] = useState(today);

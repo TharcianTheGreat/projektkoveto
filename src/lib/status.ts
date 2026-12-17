@@ -20,6 +20,14 @@ export function todayISO(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+/** The local calendar day (YYYY-MM-DD) of a saved moment such as completed_at (which is stored in UTC). */
+export function localDay(timestamp: string): string {
+  if (timestamp.length <= 10) return timestamp; // already a plain date
+  const d = new Date(timestamp);
+  if (Number.isNaN(d.getTime())) return timestamp.slice(0, 10);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 function dayNumber(iso: string): number {
   const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
   return Math.round(Date.UTC(y, m - 1, d) / DAY);
@@ -30,11 +38,15 @@ export function daysLeft(deadline: string, today = todayISO()): number {
   return dayNumber(deadline) - dayNumber(today);
 }
 
-function urgency(deadline: string | null, createdAt: string, today: string): 'overdue' | 'warning' | null {
+/**
+ * startedAt: when the deadline was set (or, for older data, when the item was created).
+ * The "15% of the time left" rule measures from then, so a deadline added later does not turn red at once.
+ */
+function urgency(deadline: string | null, startedAt: string, today: string): 'overdue' | 'warning' | null {
   if (!deadline) return null;
   const left = daysLeft(deadline, today);
   if (left < 0) return 'overdue';
-  const total = dayNumber(deadline) - dayNumber(createdAt);
+  const total = dayNumber(deadline) - dayNumber(localDay(startedAt));
   if (left <= WARNING_DAYS || (total > 0 && left / total <= WARNING_RATIO)) return 'warning';
   return null;
 }
@@ -68,9 +80,11 @@ export function isProjectDone(projectId: string, steps: Step[]): boolean {
 
 export function projectStatus(project: Project, steps: Step[], today = todayISO()): Status {
   if (isProjectDone(project.id, steps)) return 'done';
-  const u = urgency(project.deadline, project.created_at, today);
+  const u = urgency(project.deadline, project.deadline_set_at ?? project.created_at, today);
   if (u) return u;
-  const anyDone = steps.some((s) => s.project_id === project.id && s.done);
+  // Started = a step counts as done (with its sub-steps), or at least one sub-step is ticked.
+  // (A step ticked earlier that got a new, unticked sub-step since then does not count.)
+  const anyDone = steps.some((s) => s.project_id === project.id && (s.parent_id ? s.done : isStepDone(s, steps)));
   return anyDone ? 'progress' : 'notstarted';
 }
 
@@ -80,7 +94,7 @@ export function projectStatus(project: Project, steps: Step[], today = todayISO(
  */
 export function stepStatus(step: Step, steps: Step[], isCurrent: boolean, today = todayISO()): Status {
   if (isStepDone(step, steps)) return 'done';
-  const u = urgency(step.deadline, step.created_at, today);
+  const u = urgency(step.deadline, step.deadline_set_at ?? step.created_at, today);
   if (u) return u;
   return isCurrent ? 'progress' : 'notstarted';
 }
@@ -94,17 +108,21 @@ export function completionDate(projectId: string, steps: Step[]): string | null 
   return dates.length ? dates[dates.length - 1] : null;
 }
 
+/** A date or a saved moment, written out in Hungarian (a moment by its local day). */
 export function formatDate(iso: string | null): string {
   if (!iso) return '';
-  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+  const [y, m, d] = localDay(iso).split('-').map(Number);
   return new Date(y, m - 1, d).toLocaleDateString('hu-HU', { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
-export function deadlineText(deadline: string | null): string {
+/** done: the item is finished, so "3 napja lejárt" would be misleading; only the date is shown. */
+export function deadlineText(deadline: string | null, done = false): string {
   if (!deadline) return 'Nincs határidő';
+  if (done) return formatDate(deadline);
   const left = daysLeft(deadline);
+  if (left === -1) return `${formatDate(deadline)} · tegnap járt le`;
   if (left < 0) return `${formatDate(deadline)} · ${-left} napja lejárt`;
-  if (left === 0) return `${formatDate(deadline)} · ma`;
+  if (left === 0) return `${formatDate(deadline)} · ma jár le`;
   if (left === 1) return `${formatDate(deadline)} · holnap`;
-  return `${formatDate(deadline)} · ${left} nap`;
+  return `${formatDate(deadline)} · még ${left} nap`;
 }

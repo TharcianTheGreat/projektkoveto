@@ -1,6 +1,7 @@
 import { useStore } from '../store';
 import { useEscape } from '../lib/useEscape';
 import { useBackdropClose } from '../lib/useBackdropClose';
+import { useDialogFocus } from '../lib/useDialogFocus';
 import { STATUS_LABEL, STATUS_ORDER, projectStatus } from '../lib/status';
 import {
   NO_SEARCH_HIT, activeWithStatus, byUrgency, filterOption, inFilter, matchesQuery, type StatusFilter,
@@ -21,13 +22,16 @@ export function AreaBoard({ onOpenArea }: { onOpenArea: (id: string) => void }) 
           .filter((p) => p.area_id === a.id && p.status === 'active')
           .map((p) => ({ p, st: projectStatus(p, data.steps) }))
           .sort((x, y) => STATUS_ORDER[x.st] - STATUS_ORDER[y.st]);
-        const urgent = projects.filter((x) => x.st === 'warning' || x.st === 'overdue').length;
+        // The same words as the right panel: "sürgős" (red) and "lejárt" (black) are counted separately.
+        const urgent = projects.filter((x) => x.st === 'warning').length;
+        const overdue = projects.filter((x) => x.st === 'overdue').length;
+        const extra = [urgent ? `${urgent} sürgős` : '', overdue ? `${overdue} lejárt` : ''].filter(Boolean).join(' · ');
         return (
           <button key={a.id} type="button" className="area-tile" style={areaStyle(a)} onClick={() => onOpenArea(a.id)}
-            aria-label={`${a.name}: ${projects.length} aktív projekt${urgent ? `, ${urgent} sürgős` : ''}`}>
+            aria-label={`${a.name}: ${projects.length} aktív projekt${extra ? `, ${extra.replace(' · ', ', ')}` : ''}`}>
             <span className="tile-name">{a.name}</span>
             <span className="tile-num">{String(projects.length).padStart(2, '0')}</span>
-            <span className="tile-label">aktív projekt{urgent ? <b> · {urgent} sürgős</b> : null}</span>
+            <span className="tile-label">aktív projekt{extra ? <b> · {extra}</b> : null}</span>
             <span className="tile-dots" aria-hidden="true">
               {projects.length
                 ? projects.map(({ p, st }) => <i key={p.id} className={`st-${st}`} title={`${p.title} — ${STATUS_LABEL[st]}`} />)
@@ -47,6 +51,7 @@ export function AreaPanel({ areaId, onClose, onOpen, onStep, onNew }: {
   const { data, areas } = useStore();
   useEscape(onClose);
   const backdrop = useBackdropClose(onClose);
+  const dialog = useDialogFocus<HTMLDivElement>();
   const area = areas.find((a) => a.id === areaId);
   if (!area) return null;
   const list = data.projects
@@ -56,8 +61,8 @@ export function AreaPanel({ areaId, onClose, onOpen, onStep, onNew }: {
 
   return (
     <div className="overlay center" {...backdrop}>
-      <div className="area-panel glass" style={areaStyle(area)}
-        role="dialog" aria-label={`${area.name} projektjei`}>
+      <div ref={dialog} className="area-panel glass" style={areaStyle(area)}
+        role="dialog" aria-modal="true" aria-label={`${area.name} projektjei`}>
         <header className="modal-head">
           <div className="area-title">
             <span className="area-swatch" />

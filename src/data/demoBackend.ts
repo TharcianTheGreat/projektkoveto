@@ -46,12 +46,30 @@ function seed(): Data {
   return { areas, projects, steps };
 }
 
+const looksLikeData = (v: unknown): v is Data =>
+  !!v && typeof v === 'object' && ['areas', 'projects', 'steps'].every((k) => Array.isArray((v as Record<string, unknown>)[k]));
+
 function read(): Data {
+  let raw: string | null = null;
   try {
-    const raw = localStorage.getItem(KEY);
-    if (raw) return JSON.parse(raw) as Data;
+    raw = localStorage.getItem(KEY);
   } catch {
-    /* storage unavailable — fall through to a fresh seed */
+    /* storage unavailable: a fresh seed, kept in memory only */
+  }
+  if (raw) {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (looksLikeData(parsed)) return parsed;
+    } catch {
+      /* damaged: handled below */
+    }
+    // Damaged data is not thrown away silently: a copy is kept, and the user is told.
+    try {
+      localStorage.setItem(`${KEY}-serult`, raw);
+    } catch {
+      /* ignore */
+    }
+    alert('A böngészőben tárolt demóadatok megsérültek, ezért új mintaadat töltődik be. A régi adatok másolata „projektkoveto-demo-v1-serult” néven megmaradt a böngésző tárolójában.');
   }
   const data = seed();
   write(data);

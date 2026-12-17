@@ -14,6 +14,11 @@ Két ingyenes szolgáltatást használunk:
 > Tudnivaló: a GitHub nem árul domaint. Ingyen a fenti `….github.io/projektkoveto` címet kapod.
 > Ha később saját címet szeretnél (pl. `projektek.hu`), azt egy domainregisztrátornál kell megvenni,
 > és ráköthető (lásd a 12. lépést).
+>
+> ⚠️ Biztonsági tudnivaló: a `….github.io` címen a böngésző egy „háznak” tekinti a GitHub-fiókod **összes**
+> GitHub Pages oldalát. Ha erről a fiókról később más weboldalt is közzéteszel (pl. egy kipróbált sablont),
+> az az oldal hozzáférhetne a Projektkövető bejelentkezéséhez és a gépen tárolt adataihoz.
+> Ezért ezen a GitHub-fiókon csak a Projektkövetőt tedd közzé, vagy használj saját (al)domaint (12. lépés).
 
 Körülbelül 30–40 perc az egész. Ahol a 🤖 jel van, azt a lépést szólj, és megcsinálom helyetted.
 
@@ -46,6 +51,10 @@ Körülbelül 30–40 perc az egész. Ahol a 🤖 jel van, azt a lépést szólj
 
 Ez létrehozza a területek, projektek és lépések tábláit. Beállítja azt is, hogy mindenki csak a saját adatait
 lássa, és hogy minden új felhasználó megkapja a 7 kezdő területet.
+
+> 🔁 **Frissítéskor:** ha a program új változata a `supabase/schema.sql` fájlt is módosította, futtasd le
+> újra ugyanígy (bármikor nyugodtan megismételhető, a meglévő adatokat nem bántja). Enélkül az új mezők
+> mentése hibát ad („column … does not exist”).
 
 ## 4. A Supabase kulcsok kimásolása
 
@@ -221,6 +230,7 @@ cd ~/"Saját/Program Claude/projektkoveto" && npx supabase functions deploy dead
 ```
 
 > A `--no-verify-jwt` azért kell, mert a reggeli ütemező nem bejelentkezett felhasználóként hívja a programot.
+> (A `supabase/config.toml` is ezt rögzíti, így egy későbbi újratelepítésnél sem kapcsol vissza.)
 > A program ezért maga ellenőrzi a hívót: vagy a `CRON_SECRET` jelszót kéri, vagy egy bejelentkezett felhasználót.
 
 **5. Próba.** Az alkalmazásban: **Beállítások → Határidő-emlékeztető → Próba e-mail küldése most**.
@@ -234,7 +244,7 @@ a Supabase **SQL Editor**ébe (**New query**). **Ott, a Supabase szerkesztőjéb
 > ⚠️ A titkot **ne** írd bele a gépeden lévő fájlba, és ha mégis megtörtént, ne mentsd el! A kód nyilvános a GitHubon,
 > a következő feltöltéssel a titok is nyilvános lenne, és bárki éjszakai leveleket küldhetne vele.
 
-Ezután kattints a **Run** gombra. Minden reggel 6-kor (nyáron 7-kor) fut.
+Ezután kattints a **Run** gombra. Óránként fut, és mindenkinek a saját helyi ideje szerint reggel 6 után, naponta egyszer küld levelet.
 A futásokat a Supabase-ben az **Integrations → Cron** alatt láthatod.
 
 **7. Bekapcsolás.** Az alkalmazásban: **Beállítások → Napi e-mail emlékeztető** kapcsoló. Itt azt is beállíthatod,
@@ -275,5 +285,6 @@ cd ~/"Saját/Program Claude/projektkoveto" && npm install && npm run dev -- --po
 | „Az e-mail küldő még nincs telepítve” | A 11/4. pont hiányzik, vagy más projektbe telepítetted. |
 | „Hiányzik a RESEND_API_KEY titok” | A 11/3. pont titkát nézd meg: pontosan ez legyen a neve. Javítás után nem kell újratelepíteni. |
 | „…(403)…You can only send testing emails to your own email address” | Saját domain nélkül a Resend csak a regisztrált címedre küld (lásd 11/2.). |
+| „column … does not exist” vagy „Could not find the … column” hiba mentéskor | Az adatbázis régebbi a programnál: futtasd le újra a `supabase/schema.sql` fájlt (3. lépés). |
 | „Hiányzik az adatbázisból az emlékeztető táblája” | Futtasd le újra a `supabase/schema.sql` fájlt (3. lépés). |
-| A próba e-mail megjön, a reggeli nem | Be van kapcsolva a Beállításokban? Lefutott a 11/6. pont SQL-je, és jók benne a helyőrzők? Az **Integrations → Cron** alatt látod, futott-e. |
+| A próba e-mail megjön, a reggeli nem | Be van kapcsolva a Beállításokban? Lefutott a 11/6. pont SQL-je, és jók benne a helyőrzők? Az **Integrations → Cron** alatt látod, futott-e. Ha a **Edge Functions → Logs** alatt „CRON_SECRET” hibát látsz, a titok a két helyen nem egyezik. |

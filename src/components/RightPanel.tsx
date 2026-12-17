@@ -16,10 +16,14 @@ export function RightPanel({ onOpen, onNew }: { onOpen: (id: string) => void; on
   const leaf = data.steps.filter((s) => activeIds.has(s.project_id) && !data.steps.some((k) => k.parent_id === s.id));
   const ratio = leaf.length ? leaf.filter((s) => s.done).length / leaf.length : 0;
 
-  const upcoming = withStatus
-    .filter((x) => x.p.deadline && x.st !== 'done')
-    .sort((a, b) => a.p.deadline!.localeCompare(b.p.deadline!))
-    .slice(0, 6);
+  // Coming deadlines first, so old overdue projects cannot push tomorrow's deadline off the list.
+  // Of the overdue ones only the latest two are listed; the rest are counted.
+  const dated = withStatus.filter((x) => x.p.deadline && x.st !== 'done');
+  const overdueAll = dated.filter((x) => x.st === 'overdue').sort((a, b) => b.p.deadline!.localeCompare(a.p.deadline!));
+  const coming = dated.filter((x) => x.st !== 'overdue').sort((a, b) => a.p.deadline!.localeCompare(b.p.deadline!));
+  const overdueShown = overdueAll.slice(0, Math.max(2, 6 - coming.length));
+  const upcoming = [...overdueShown.slice().reverse(), ...coming].slice(0, Math.max(6, overdueShown.length));
+  const hiddenOverdue = overdueAll.length - overdueShown.length;
 
   const initials = user.name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
 
@@ -70,6 +74,7 @@ export function RightPanel({ onOpen, onNew }: { onOpen: (id: string) => void; on
             })}
           </ul>
         ) : <p className="muted small">Nincs határidős aktív projekt.</p>}
+        {hiddenOverdue > 0 && <p className="muted small">+ {hiddenOverdue} régebben lejárt projekt (a „Sürgős és lejárt” szűrővel látod mindet)</p>}
       </div>
 
       <button className="btn btn-glow wide right-new" onClick={onNew}><IconPlus size={16} /> Új projekt</button>

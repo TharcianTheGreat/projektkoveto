@@ -72,7 +72,7 @@ export function ProjectCard({ project, onOpen, onStep }: { project: Project; onO
         {current ? <>Most: <b>{current.title}</b></> : 'Minden lépés kész'}
       </p>
       <div className="card-foot">
-        <span className="muted"><IconCalendar /> {deadlineText(project.deadline)}</span>
+        <span className="muted"><IconCalendar /> {deadlineText(project.deadline, st === 'done')}</span>
         <span className="muted">{prog.done}/{prog.total} lépés</span>
       </div>
       {st === 'done' && (

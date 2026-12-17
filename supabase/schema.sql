@@ -46,6 +46,20 @@ create table if not exists public.steps (
 alter table public.areas add column if not exists pos_x double precision;
 alter table public.areas add column if not exists pos_y double precision;
 alter table public.steps add column if not exists label text not null default '';
+alter table public.projects add column if not exists deadline_set_at timestamptz;
+alter table public.steps    add column if not exists deadline_set_at timestamptz;
+
+-- Az allépés szülője csak ugyanannak a projektnek egy lépése lehet (így más felhasználó lépése sem).
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'steps_id_project_key') then
+    alter table public.steps add constraint steps_id_project_key unique (id, project_id);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'steps_parent_same_project') then
+    alter table public.steps add constraint steps_parent_same_project
+      foreign key (parent_id, project_id) references public.steps(id, project_id) on delete cascade;
+  end if;
+end $$;
 
 create index if not exists areas_user_idx    on public.areas(user_id);
 create index if not exists projects_user_idx on public.projects(user_id);
@@ -93,6 +107,15 @@ create policy "own reminder settings" on public.reminder_settings for all to aut
   using (user_id = auth.uid()) with check (user_id = auth.uid());
 grant select, insert, update, delete on public.reminder_settings to authenticated;
 revoke all on public.reminder_settings from anon;
+
+-- A próba e-mailek ideje. Csak az e-mail küldő függvény írja (a felhasználók nem látják és nem írhatják),
+-- így a próba-küldés korlátját nem lehet megkerülni.
+create table if not exists public.reminder_test_log (
+  user_id      uuid primary key references auth.users(id) on delete cascade,
+  last_test_at timestamptz not null default now()
+);
+alter table public.reminder_test_log enable row level security;
+revoke all on public.reminder_test_log from anon, authenticated;
 
 -- ---------- Kezdő területek minden új felhasználónak ----------
 create or replace function public.seed_default_areas()

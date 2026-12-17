@@ -9,7 +9,7 @@ const when = (isoTime: string) =>
 export function BackupSettings() {
   const { data, user, addRows } = useStore();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [last, setLast] = useState(lastBackupAt);
+  const [last, setLast] = useState(() => lastBackupAt(user.id));
   const [plan, setPlan] = useState<{ file: string; backup: ParsedBackup; add: Data; leftOut: number; copy: boolean } | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -30,7 +30,8 @@ export function BackupSettings() {
   const restore = () => {
     if (!plan) return;
     addRows(plan.add);
-    setMsg({ ok: true, text: `Visszaállítva: ${backupCounts(plan.add, true)}.` });
+    // The rows are on the screen now; saving them to the server happens in the background.
+    setMsg({ ok: true, text: `Hozzáadva: ${backupCounts(plan.add, true)}. A mentés a háttérben folyik; ha a szerver valamit nem fogad el, külön hibaüzenet jelenik meg.` });
     setPlan(null);
   };
 
@@ -48,7 +49,7 @@ export function BackupSettings() {
           <b>Mentés letöltése</b>
           <small className="muted">{backupCounts(data)}{last ? ` · utoljára: ${when(last)}` : ' · még nem mentettél'}</small>
         </div>
-        <button className="btn btn-glow btn-sm" onClick={() => { downloadBackup(data, user.id); setLast(lastBackupAt()); }}>
+        <button className="btn btn-glow btn-sm" onClick={() => { downloadBackup(data, user.id); setLast(lastBackupAt(user.id)); }}>
           Letöltés
         </button>
       </div>

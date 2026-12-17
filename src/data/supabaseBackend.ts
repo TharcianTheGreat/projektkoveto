@@ -1,6 +1,7 @@
 import { createClient, type User as SbUser } from '@supabase/supabase-js';
 import type { Area, Data, Project, Step, Table } from '../types';
 import { BackendError, type Backend, type User } from './backend';
+import { errorText } from '../lib/errorText';
 import { DEFAULT_REMINDER_SETTINGS, type ReminderSettings } from '../lib/reminders';
 
 function toUser(u: SbUser | null | undefined): User | null {
@@ -10,7 +11,7 @@ function toUser(u: SbUser | null | undefined): User | null {
 }
 
 function check<T>(res: { data: T; error: { message: string } | null; status?: number }): T {
-  if (res.error) throw new BackendError(res.error.message, res.status);
+  if (res.error) throw new BackendError(errorText(res.error.message), res.status);
   return res.data;
 }
 
@@ -52,7 +53,7 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
     },
     async signIn(email, password) {
       const { error } = await sb.auth.signInWithPassword({ email, password });
-      if (error) throw new Error(error.message === 'Invalid login credentials' ? 'Hibás e-mail cím vagy jelszó.' : error.message);
+      if (error) throw new Error(errorText(error.message));
     },
     async signUp(email, password, name) {
       const { data, error } = await sb.auth.signUp({
@@ -60,18 +61,23 @@ export function createSupabaseBackend(url: string, anonKey: string): Backend {
         password,
         options: { data: { name }, emailRedirectTo: window.location.origin + window.location.pathname },
       });
-      if (error) throw new Error(error.message);
+      if (error) throw new Error(errorText(error.message));
+      // An already registered address: Supabase answers "OK" but sends no mail (so others cannot probe
+      // which addresses are registered). The sign of it is an empty identity list.
+      if (data.user && !data.session && data.user.identities?.length === 0) {
+        throw new Error('Ezzel az e-mail-címmel már van fiók. Jelentkezz be, vagy használd az „Elfelejtett jelszó” lehetőséget.');
+      }
       return !data.session;
     },
     async resetPassword(email) {
       const { error } = await sb.auth.resetPasswordForEmail(email, {
         redirectTo: window.location.origin + window.location.pathname,
       });
-      if (error) throw new Error(error.message);
+      if (error) throw new Error(errorText(error.message));
     },
     async updatePassword(password) {
       const { error } = await sb.auth.updateUser({ password });
-      if (error) throw new Error(error.message);
+      if (error) throw new Error(errorText(error.message));
     },
     async signOut() {
       // 'local': only this device logs out (the phone stays logged in when the laptop logs out).

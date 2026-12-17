@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useEscape } from '../lib/useEscape';
 import { useBackdropClose } from '../lib/useBackdropClose';
+import { useDialogFocus } from '../lib/useDialogFocus';
 import { useStore } from '../store';
 import { STATUS_LABEL, childrenOf, deadlineText, isStepDone, stepStatus, topSteps } from '../lib/status';
 import { LazyField } from './LazyField';
@@ -17,6 +18,7 @@ export function StepDrawer({ stepId, onClose }: { stepId: string; onClose: () =>
   const [msg, setMsg] = useState<string | null>(null);
   useEscape(onClose);
   const backdrop = useBackdropClose(onClose);
+  const dialog = useDialogFocus<HTMLElement>();
   if (!step) return null;
 
   const project = data.projects.find((p) => p.id === step.project_id);
@@ -36,7 +38,7 @@ export function StepDrawer({ stepId, onClose }: { stepId: string; onClose: () =>
 
   return (
     <div className="overlay" {...backdrop}>
-      <aside className="drawer glass" role="dialog" aria-label="Lépés részletei">
+      <aside ref={dialog} className="drawer glass" role="dialog" aria-modal="true" aria-label="Lépés részletei">
         <header className="drawer-head">
           <div>
             <p className="eyebrow">{project?.title} · {index + 1}. lépés</p>
@@ -60,8 +62,12 @@ export function StepDrawer({ stepId, onClose }: { stepId: string; onClose: () =>
           </label>
         )}
 
-        <button type="button" className={`done-toggle ${done ? 'on' : ''}`} disabled={readOnly}
-          onClick={() => store.updateStep(step.id, { done: !done })}>
+        <button type="button" className={`done-toggle ${done ? 'on' : ''}`} disabled={readOnly} aria-pressed={done}
+          onClick={() => {
+            // Unticking a finished step unticks all its sub-steps too: ask first (it has no undo).
+            if (done && kids.length && !confirm(`Leveszed a pipát a lépés mind a(z) ${kids.length} allépéséről is?`)) return;
+            store.updateStep(step.id, { done: !done });
+          }}>
           <span className="tick"><IconCheck /></span>
           {done ? 'Kész' : 'Késznek jelölöm'}
           {kids.length > 0 && <small className="muted"> (az összes allépéssel együtt)</small>}
@@ -71,7 +77,7 @@ export function StepDrawer({ stepId, onClose }: { stepId: string; onClose: () =>
           <span>Határidő</span>
           <input type="date" value={step.deadline ?? ''} disabled={readOnly}
             onChange={(e) => store.updateStep(step.id, { deadline: e.target.value || null })} />
-          {step.deadline && <small className="muted">{deadlineText(step.deadline)}</small>}
+          {step.deadline && <small className="muted">{deadlineText(step.deadline, done)}</small>}
           {step.deadline && project?.deadline && step.deadline > project.deadline && (
             <small className="warn">Figyelem: később jár le, mint a projekt határideje.</small>
           )}
@@ -129,7 +135,7 @@ function SubStepRow({ step: k, index: i, readOnly }: { step: Step; index: number
           <IconGrip />
         </button>
       )}
-      <button className={`check ${k.done ? 'on' : ''}`} disabled={readOnly} aria-label="Kész"
+      <button className={`check ${k.done ? 'on' : ''}`} disabled={readOnly} aria-label="Kész" aria-pressed={k.done}
         onClick={() => store.updateStep(k.id, { done: !k.done })}><IconCheck size={13} /></button>
       <LazyField value={k.title} required disabled={readOnly} aria-label="Allépés neve"
         onSave={(title) => store.updateStep(k.id, { title })} />

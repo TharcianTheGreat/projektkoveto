@@ -230,6 +230,9 @@ function useStoreValue(user: User) {
   }, [refresh, flush]);
 
   const now = () => new Date().toISOString();
+  /** Records when a deadline is set or changed: the urgency rule counts the time from then. */
+  const withDeadlineTime = <T extends { deadline: string | null }>(current: T | undefined, patch: Partial<T>): Partial<T> =>
+    'deadline' in patch && patch.deadline && patch.deadline !== current?.deadline ? { ...patch, deadline_set_at: now() } : patch;
 
   // ---------- Undoing a deletion ----------
   const [deleted, setDeleted] = useState<Deleted | null>(null);
@@ -318,8 +321,9 @@ function useStoreValue(user: User) {
     return project.id;
   };
 
-  const updateProject = (id: string, patch: Partial<Project>) => {
+  const updateProject = (id: string, input: Partial<Project>) => {
     const d = dataRef.current;
+    const patch = withDeadlineTime(d.projects.find((p) => p.id === id), input);
     const projects = d.projects.map((p) => (p.id === id ? { ...p, ...patch } : p));
     commit({ ...d, projects }, { update: [['projects', [{ id, ...patch }]]] });
   };
@@ -354,8 +358,9 @@ function useStoreValue(user: User) {
     commit({ ...d, steps: [...d.steps, step] }, { insert: [['steps', [step]]] });
   };
 
-  const updateStep = (id: string, patch: Partial<Step>) => {
+  const updateStep = (id: string, input: Partial<Step>) => {
     const d = dataRef.current;
+    const patch = withDeadlineTime(d.steps.find((s) => s.id === id), input);
     const changed: Patch[] = [];
     const full = { ...patch };
     if ('done' in patch) full.completed_at = patch.done ? now() : null;

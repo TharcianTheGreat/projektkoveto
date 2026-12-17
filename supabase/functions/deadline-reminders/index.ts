@@ -30,9 +30,26 @@ const json = (body: unknown, status = 200) =>
 
 type Settings = ReminderSettings & { user_id: string; last_sent_on: string | null };
 
-async function sendEmail(to: string, mail: { subject: string; text: string; html: string }) {
+const TEST_GAP_MS = 10 * 60 * 1000; // két próba e-mail között legalább ennyi idő teljen el
+const SEND_HOUR = 6; // a napi levél a felhasználó helyi ideje szerint reggel 6 után megy ki
+
+/** Olyan hiba, amelynek a szövege megmutatható a felhasználónak (a többi csak a naplóba kerül). */
+class UserError extends Error {}
+
+/** A felhasználó helyi órája (0–23) a megadott időzónában. */
+function localHour(timeZone: string, now = new Date()): number {
+  try {
+    return Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone }).format(now));
+  } catch {
+    return now.getUTCHours() + 1; // ismeretlen időzóna: nagyjából magyar idő
+  }
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function sendEmail(to: string, mail: { subject: string; text: string; html: string }, attempt = 1): Promise<void> {
   const key = Deno.env.get('RESEND_API_KEY');
-  if (!key) throw new Error('Hiányzik a RESEND_API_KEY titok a Supabase-ben.');
+  if (!key) throw new UserError('Hiányzik a RESEND_API_KEY titok a Supabase-ben (UTMUTATO.md, 11. lépés).');
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
@@ -44,7 +61,20 @@ async function sendEmail(to: string, mail: { subject: string; text: string; html
       html: mail.html,
     }),
   });
-  if (!res.ok) throw new Error(`Az e-mail küldése nem sikerült (${res.status}): ${await res.text()}`);
+  // A Resend másodpercenként csak néhány levelet fogad: túl gyors küldésnél kis szünet után újra próbáljuk.
+  if (res.status === 429 && attempt < 4) {
+    await sleep(1100 * attempt);
+    return sendEmail(to, mail, attempt + 1);
+  }
+  if (!res.ok) {
+    // A Resend nyers válasza csak a naplóba kerül (Edge Functions → Logs), a böngészőbe érthető szöveg megy.
+    console.error(`Resend hiba (${res.status}):`, await res.text());
+    if (res.status === 401) throw new UserError('Hibás a RESEND_API_KEY titok. Ellenőrizd a Supabase-ben (UTMUTATO.md, 11. lépés).');
+    if (res.status === 403 || res.status === 422) {
+      throw new UserError('A Resend nem küldte el a levelet. Saját domain nélkül csak arra a címre küld, amellyel a Resendbe regisztráltál (UTMUTATO.md, 11. lépés).');
+    }
+    throw new UserError(`Az e-mail küldése nem sikerült (Resend, ${res.status}). Részletek: Supabase → Edge Functions → Logs.`);
+  }
 }
 
 const PAGE = 1000; // egy lekérdezés legfeljebb 1000 sort ad vissza
@@ -96,21 +126,43 @@ Deno.serve(async (req) => {
   try {
     // 1. Ütemezett, mindenkinek szóló futás
     const cronSecret = Deno.env.get('CRON_SECRET');
-    if (cronSecret && req.headers.get('x-cron-secret') === cronSecret) {
+    const sentSecret = req.headers.get('x-cron-secret');
+    if (sentSecret !== null && sentSecret !== cronSecret) {
+      // Az ütemező hívott, de a titok hiányzik vagy nem egyezik: ezt jól láthatóan naplózzuk.
+      console.error(cronSecret
+        ? 'Ütemezett hívás rossz x-cron-secret értékkel: a reminders_cron.sql-ben más titok van, mint a CRON_SECRET-ben.'
+        : 'Ütemezett hívás, de a CRON_SECRET titok nincs beállítva a Supabase-ben (UTMUTATO.md, 11. lépés).');
+      return json({ error: 'Hibás vagy hiányzó CRON_SECRET.' }, 401);
+    }
+    if (cronSecret && sentSecret === cronSecret) {
       const { data, error } = await db.from('reminder_settings').select('*').eq('email_enabled', true);
       if (error) throw new Error(error.message);
       let sent = 0;
       const failed: string[] = [];
       for (const s of (data ?? []) as Settings[]) {
+        const today = todayIn(s.time_zone);
+        if (s.last_sent_on === today) continue;
+        // Óránként fut; mindenki a saját helyi ideje szerint reggel kapja meg (nem éjszaka, más időzónában sem).
+        if (localHour(s.time_zone) < SEND_HOUR) continue;
+        // Mai nap lefoglalása egy lépésben: ha két futás egyszerre ér ide, csak az egyik kapja meg,
+        // így a levél nem megy ki kétszer.
+        const claim = await db.from('reminder_settings').update({ last_sent_on: today }).eq('user_id', s.user_id)
+          .or(`last_sent_on.is.null,last_sent_on.neq.${today}`).select('user_id');
+        if (claim.error) {
+          failed.push(`${s.user_id}: ${claim.error.message}`);
+          continue;
+        }
+        if (!claim.data?.length) continue; // egy másik futás már elküldte
         try {
-          if (s.last_sent_on === todayIn(s.time_zone)) continue;
           const d = await digestFor(db, s.user_id, s, false);
           if (d) {
             await sendEmail(d.email, d.mail);
             sent++;
+            await sleep(600); // legfeljebb kb. 2 levél másodpercenként (Resend korlát)
           }
-          await db.from('reminder_settings').update({ last_sent_on: todayIn(s.time_zone) }).eq('user_id', s.user_id);
         } catch (e) {
+          // Nem ment ki: a foglalás visszavonása, hogy a következő futás újra megpróbálhassa.
+          await db.from('reminder_settings').update({ last_sent_on: s.last_sent_on }).eq('user_id', s.user_id);
           failed.push(`${s.user_id}: ${(e as Error).message}`);
         }
       }
@@ -123,13 +175,41 @@ Deno.serve(async (req) => {
     const { data: auth } = token ? await db.auth.getUser(token) : { data: { user: null } };
     if (!auth.user) return json({ error: 'Nincs jogosultság.' }, 401);
 
+    // Legfeljebb 10 percenként egy próba e-mail, hogy idegen ne használhassa el a napi levélkeretet.
+    const since = new Date(Date.now() - TEST_GAP_MS).toISOString();
+    const prev = await db.from('reminder_test_log').upsert(
+      { user_id: auth.user.id, last_test_at: new Date(0).toISOString() }, { onConflict: 'user_id', ignoreDuplicates: true },
+    );
+    if (prev.error) throw new Error(prev.error.message);
+    const before = await db.from('reminder_test_log').select('last_test_at').eq('user_id', auth.user.id).single();
+    if (before.error) throw new Error(before.error.message);
+    const claim = await db.from('reminder_test_log').update({ last_test_at: new Date().toISOString() })
+      .eq('user_id', auth.user.id).lt('last_test_at', since).select('user_id');
+    if (claim.error) throw new Error(claim.error.message);
+    if (!claim.data?.length) return json({ error: 'Próba e-mailt 10 percenként egyszer lehet küldeni. Próbáld újra kicsit később.' }, 429);
+    // Ha a küldés nem sikerül (pl. hiányzó kulcs), a korlát ne álljon útjába a javítás utáni újrapróbálásnak.
+    const release = () => db.from('reminder_test_log').update({ last_test_at: before.data.last_test_at }).eq('user_id', auth.user!.id);
+
     const { data: row } = await db.from('reminder_settings').select('*').eq('user_id', auth.user.id).maybeSingle();
     const settings = { ...DEFAULT_REMINDER_SETTINGS, ...(row ?? {}) } as ReminderSettings;
-    const d = await digestFor(db, auth.user.id, settings, true);
-    if (!d) return json({ error: 'A fiókodhoz nem tartozik e-mail-cím.' }, 400);
-    await sendEmail(d.email, d.mail);
-    return json({ sent: 1, to: d.email });
+    try {
+      const d = await digestFor(db, auth.user.id, settings, true);
+      if (!d) {
+        await release();
+        return json({ error: 'A fiókodhoz nem tartozik e-mail-cím.' }, 400);
+      }
+      await sendEmail(d.email, d.mail);
+      return json({ sent: 1, to: d.email });
+    } catch (e) {
+      await release();
+      throw e;
+    }
   } catch (e) {
-    return json({ error: (e as Error).message }, 500);
+    if (e instanceof UserError) return json({ error: e.message }, 500);
+    console.error(e);
+    if (/does not exist|could not find the table|schema cache/i.test((e as Error).message)) {
+      return json({ error: 'Az adatbázis régebbi a programnál: futtasd le újra a supabase/schema.sql fájlt (UTMUTATO.md, 3. lépés).' }, 500);
+    }
+    return json({ error: 'Belső hiba történt az e-mail küldőben. Részletek: Supabase → Edge Functions → Logs.' }, 500);
   }
 });

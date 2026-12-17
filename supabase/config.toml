@@ -1,0 +1,8 @@
+# Supabase CLI beállítások (csak az, ami ehhez a projekthez kell).
+project_id = "projektkoveto"
+
+# A napi ütemező nem bejelentkezett felhasználóként hívja az e-mail küldőt, ezért a Supabase
+# ne kérjen bejelentkezést hozzá. A függvény maga ellenőrzi a hívót (CRON_SECRET vagy bejelentkezett felhasználó).
+# Így egy újratelepítés sem kapcsolja vissza véletlenül, ha a parancsból kimarad a --no-verify-jwt.
+[functions.deadline-reminders]
+verify_jwt = false

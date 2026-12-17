@@ -102,6 +102,7 @@ export function digestCount(d: ReminderDigest): number {
 }
 
 export function whenText(daysLeft: number): string {
+  if (daysLeft === -1) return 'tegnap járt le';
   if (daysLeft < 0) return `${-daysLeft} napja lejárt`;
   if (daysLeft === 0) return 'ma jár le';
   if (daysLeft === 1) return 'holnap jár le';
@@ -119,9 +120,11 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 /** Az e-mail tárgya, szövege és HTML változata. */
 export function renderDigestEmail(d: ReminderDigest, name: string, appUrl: string) {
   const n = digestCount(d);
-  const subject = d.overdue.length
-    ? `Projektkövető: ${d.overdue.length} lejárt, ${d.dueSoon.length} közelgő határidő`
-    : `Projektkövető: ${n} közelgő határidő`;
+  const parts = [
+    d.overdue.length ? `${d.overdue.length} lejárt` : '',
+    d.dueSoon.length ? `${d.dueSoon.length} közelgő` : '',
+  ].filter(Boolean);
+  const subject = `Projektkövető: ${parts.join(' és ') || n} határidő`;
 
   const line = (i: ReminderItem) =>
     `${i.kind === 'step' ? `${i.project} › ${i.title}` : i.title} (${i.area}) – ${formatDate(i.deadline)}, ${whenText(i.daysLeft)}`;

@@ -13,14 +13,22 @@ export function normalizeAreaColor(c: string): string {
   return LEGACY[c.toLowerCase()] ?? c;
 }
 
-/** Readable text colour (dark ink or cream) for a given background. */
+const INK = '#232a36';
+const CREAM = '#fbf3e4';
+
+function luminance(hex: string): number {
+  const n = parseInt(hex.replace('#', ''), 16);
+  const lin = (v: number) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+}
+
+/** Readable text colour for a given background: whichever of dark ink and cream contrasts more with it. */
 export function inkFor(bg: string): string {
   const m = /^#?([0-9a-f]{6})$/i.exec(bg.trim());
-  if (!m) return '#232a36';
-  const n = parseInt(m[1], 16);
-  const lin = (v: number) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
-  const L = 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
-  return L > 0.33 ? '#232a36' : '#fbf3e4';
+  if (!m) return INK;
+  const L = luminance(m[1]);
+  const contrast = (other: number) => (Math.max(L, other) + 0.05) / (Math.min(L, other) + 0.05);
+  return contrast(luminance(INK)) >= contrast(luminance(CREAM)) ? INK : CREAM;
 }
 
 /** CSS variables for anything drawn in an area's colour. */

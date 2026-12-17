@@ -1,14 +1,15 @@
 import { useState } from 'react';
 import { AREA_PALETTE, areaStyle } from '../lib/palette';
 import { useStore } from '../store';
-import { formatDate } from '../lib/status';
+import { formatDate, localDay } from '../lib/status';
 import type { Area, Project } from '../types';
 import { StepBoxes } from './ProjectCard';
 import { LazyField } from './LazyField';
 import { IconDown, IconPlus, IconRestore, IconTrash, IconUp } from './Icons';
 
 function matches(p: Project, q: string) {
-  return !q || p.title.toLowerCase().includes(q.toLowerCase());
+  const t = q.trim().toLowerCase();
+  return !t || p.title.toLowerCase().includes(t);
 }
 
 export function ArchiveView({ query, onOpen }: { query: string; onOpen: (id: string) => void }) {
@@ -18,6 +19,9 @@ export function ArchiveView({ query, onOpen }: { query: string; onOpen: (id: str
     .map((a) => ({ a, list: archived.filter((p) => p.area_id === a.id).sort((x, y) => (y.archived_at ?? '').localeCompare(x.archived_at ?? '')) }))
     .filter((g) => g.list.length);
 
+  if (!groups.length && query.trim() && data.projects.some((p) => p.status === 'archived')) {
+    return <div className="empty glass"><p>Nincs a keresésnek megfelelő archivált projekt.</p><p className="muted small">Keresés: „{query.trim()}”</p></div>;
+  }
   if (!groups.length) return <div className="empty glass"><p>Még nincs archivált projekt.</p><p className="muted small">A kész (zöld) projekteket az „Archiválás” gombbal teheted ide; a területük szerint rendeződnek.</p></div>;
 
   return (
@@ -31,9 +35,11 @@ export function ArchiveView({ query, onOpen }: { query: string; onOpen: (id: str
           </header>
           <div className="card-grid">
             {list.map((p) => {
-              const late = p.deadline && p.completed_at && p.completed_at.slice(0, 10) > p.deadline;
+              const late = p.deadline && p.completed_at && localDay(p.completed_at) > p.deadline;
               return (
-                <article key={p.id} className="card st-done archived" onClick={() => onOpen(p.id)}>
+                <article key={p.id} className="card st-done archived" onClick={() => onOpen(p.id)}
+                  tabIndex={0} aria-label={`${p.title} (archivált) megnyitása`}
+                  onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && onOpen(p.id)}>
                   <div className="card-head">
                     <h3>{p.title}</h3>
                   </div>
@@ -44,7 +50,7 @@ export function ArchiveView({ query, onOpen }: { query: string; onOpen: (id: str
                   </div>
                   <div className="row end">
                     <button className="btn btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); restoreProject(p.id); }}><IconRestore /> Visszaállítás</button>
-                    <button className="icon-btn sm danger" aria-label="Végleges törlés" onClick={(e) => {
+                    <button className="icon-btn sm danger" aria-label="Törlés" onClick={(e) => {
                       e.stopPropagation();
                       if (confirm(`Törlöd a(z) „${p.title}” projektet? Utána 10 másodpercig még visszavonhatod.`)) deleteProject(p.id);
                     }}><IconTrash /></button>

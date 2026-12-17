@@ -19,6 +19,8 @@ export interface Project {
   deadline: string | null;
   status: 'active' | 'archived';
   created_at: string;
+  /** When the deadline was last set (null for older data: then created_at counts). */
+  deadline_set_at?: string | null;
   completed_at: string | null;
   archived_at: string | null;
 }
@@ -37,6 +39,8 @@ export interface Step {
   completed_at: string | null;
   sort_order: number;
   created_at: string;
+  /** When the deadline was last set (null for older data: then created_at counts). */
+  deadline_set_at?: string | null;
 }
 
 export interface Data {

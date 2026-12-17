@@ -1,8 +1,9 @@
 import { useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useEscape } from '../lib/useEscape';
 import { useBackdropClose } from '../lib/useBackdropClose';
+import { useDialogFocus } from '../lib/useDialogFocus';
 import { useStore, type NewStep } from '../store';
-import { STATUS_LABEL, isStepDone, projectStatus, topSteps } from '../lib/status';
+import { STATUS_LABEL, isStepDone, projectStatus, todayISO, topSteps } from '../lib/status';
 import type { Step } from '../types';
 import { LazyField } from './LazyField';
 import { StepBoxes } from './ProjectCard';
@@ -22,9 +23,10 @@ export function ProjectEditor({
   };
   useEscape(closeGently);
   const backdrop = useBackdropClose(closeGently);
+  const dialog = useDialogFocus<HTMLDivElement>();
   return (
     <div className="overlay center" {...backdrop}>
-      <div className="modal glass" role="dialog" aria-label={projectId ? 'Projekt szerkesztése' : 'Új projekt'}>
+      <div ref={dialog} className="modal glass" role="dialog" aria-modal="true" aria-label={projectId ? 'Projekt szerkesztése' : 'Új projekt'}>
         {projectId ? <EditForm projectId={projectId} onClose={onClose} onStep={onStep} />
           : <CreateForm defaultAreaId={defaultAreaId} onClose={onClose} onCreated={onCreated} dirty={dirty} />}
       </div>
@@ -55,7 +57,9 @@ function CreateForm({ defaultAreaId, onClose, onCreated, dirty }: {
 }) {
   const { areas, createProject } = useStore();
   const [title, setTitle] = useState('');
-  const [areaId, setAreaId] = useState(defaultAreaId ?? areas[0]?.id ?? '');
+  const [chosenArea, setAreaId] = useState(defaultAreaId ?? '');
+  // The areas may still be loading when the form opens: then the first one is used once it arrives.
+  const areaId = areas.some((a) => a.id === chosenArea) ? chosenArea : areas[0]?.id ?? '';
   const [deadline, setDeadline] = useState('');
   const [description, setDescription] = useState('');
   const [steps, setSteps] = useState<DraftStep[]>(() => [draft()]);
@@ -96,10 +100,12 @@ function CreateForm({ defaultAreaId, onClose, onCreated, dirty }: {
           <select value={areaId} onChange={(e) => setAreaId(e.target.value)}>
             {areas.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
+          {!areas.length && <small className="warn">Még nincs területed. Előbb hozz létre egyet a Beállításokban.</small>}
         </label>
         <label className="field">
           <span>Határidő</span>
           <input type="date" value={deadline} onChange={(e) => setDeadline(e.target.value)} />
+          {deadline && deadline < todayISO() && <small className="warn">Ez a nap már elmúlt: a projekt rögtön „Lejárt” lesz.</small>}
         </label>
         <label className="field span-2">
           <span>Leírás</span>
@@ -140,7 +146,7 @@ function CreateForm({ defaultAreaId, onClose, onCreated, dirty }: {
         <IconPlus size={16} /> Újabb lépés
       </button>
       {tried && validSteps.length === 0 && <p className="warn small">Adj meg legalább egy lépést.</p>}
-      <p className="muted small">Tipp: Enter-rel új lépést kezdhetsz, a sorszámot megfogva pedig átrendezheted a lépéseket. Allépéseket és leírást a létrehozás után, a lépésdobozra kattintva adhatsz hozzá.</p>
+      <p className="muted small">Tipp: Enterrel új lépést kezdhetsz, a sorszámot megfogva pedig átrendezheted a lépéseket. Allépéseket és leírást a létrehozás után, a lépésdobozra kattintva adhatsz hozzá.</p>
 
       <footer className="modal-foot">
         <button type="button" className="btn btn-ghost" onClick={onClose}>Mégse</button>
@@ -249,8 +255,12 @@ function EditStepRow({ step: s, index: i, readOnly, onStep, onMsg }: {
           <IconGrip />
         </button>
       )}
-      <button type="button" className={`check ${done ? 'on' : ''}`} disabled={readOnly} aria-label="Kész"
-        onClick={() => store.updateStep(s.id, { done: !done })}><IconCheck size={13} /></button>
+      <button type="button" className={`check ${done ? 'on' : ''}`} disabled={readOnly} aria-label="Kész" aria-pressed={done}
+        onClick={() => {
+          // Unticking a finished step unticks all its sub-steps too: ask first (it has no undo).
+          if (done && subCount && !confirm(`Leveszed a pipát a lépés mind a(z) ${subCount} allépéséről is?`)) return;
+          store.updateStep(s.id, { done: !done });
+        }}><IconCheck size={13} /></button>
       <LazyField value={s.title} required disabled={readOnly} aria-label={`${i + 1}. lépés neve`}
         onSave={(title) => store.updateStep(s.id, { title })} />
       <button type="button" className="chip-btn" onClick={() => onStep(s)}>

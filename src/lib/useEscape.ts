@@ -24,3 +24,11 @@ export function useEscape(onEscape: () => void) {
     };
   }, []);
 }
+
+/** Closes the topmost open layer, as Escape would (used by the phone's back button). False if none is open. */
+export function closeTopmost(): boolean {
+  const fn = stack[stack.length - 1];
+  if (!fn) return false;
+  fn();
+  return true;
+}

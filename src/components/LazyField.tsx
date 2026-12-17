@@ -20,6 +20,8 @@ export function LazyField({
 }) {
   const [v, setV] = useState(value);
   const editing = useRef(false);
+  // The saved text when editing began: tells whether someone else changed it meanwhile.
+  const base = useRef(value);
   // Follow outside changes (e.g. from another device), but never while the user is typing here.
   useEffect(() => {
     if (!editing.current) setV(value);
@@ -30,10 +32,18 @@ export function LazyField({
   latest.current = { v, value, onSave, multiline, required };
 
   const commit = () => {
+    if (!editing.current) return;
     editing.current = false;
     const cur = latest.current;
     const next = cur.multiline ? cur.v : cur.v.trim();
-    if (cur.required && !next) return setV(cur.value);
+    const typed = next !== (cur.multiline ? base.current : base.current.trim());
+    const changedElsewhere = cur.value !== base.current;
+    // Nothing typed here: keep what is saved (possibly the newer text from another device).
+    if (!typed || (cur.required && !next)) return setV(cur.value);
+    if (changedElsewhere && next !== cur.value
+      && !confirm(`Ezt a mezőt közben máshol (pl. egy másik eszközön) is átírták erre:\n\n„${cur.value}”\n\nFelülírod a te szövegeddel? (Mégse: a másik szöveg marad.)`)) {
+      return setV(cur.value);
+    }
     if (next !== cur.value) cur.onSave(next);
   };
 
@@ -45,7 +55,11 @@ export function LazyField({
   const common = {
     ...rest,
     value: v,
-    onFocus: () => { editing.current = true; },
+    onFocus: () => {
+      if (editing.current) return;
+      editing.current = true;
+      base.current = latest.current.value;
+    },
     onBlur: commit,
   };
   if (multiline) return <textarea {...common} onChange={(e) => setV(e.target.value)} />;

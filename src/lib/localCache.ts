@@ -28,10 +28,10 @@ export function writeCache<Q>(userId: string, cache: LocalCache<Q>) {
   }
 }
 
-/** Removes every cached copy from this device (on sign-out). */
-export function clearCaches() {
+/** Removes this user's copy from this device (on sign-out); other accounts' unsaved changes stay. */
+export function clearCache(userId: string) {
   try {
-    Object.keys(localStorage).filter((k) => k.startsWith(PREFIX)).forEach((k) => localStorage.removeItem(k));
+    localStorage.removeItem(PREFIX + userId);
   } catch {
     /* ignore */
   }

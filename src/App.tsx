@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { backend } from './data';
-import { clearCaches, readCache } from './lib/localCache';
+import { clearCache, readCache } from './lib/localCache';
 import type { User } from './data/backend';
 import { StoreProvider, useStore } from './store';
+import { useToday } from './lib/useToday';
+import { useBackButton } from './lib/useBackButton';
 import type { Step } from './types';
 import { AuthScreen } from './components/AuthScreen';
 import { ProjectEditor } from './components/ProjectEditor';
@@ -38,10 +40,11 @@ export default function App() {
           return;
         }
         const unsaved = readCache<unknown>(user.id)?.queue.length ?? 0;
-        if (unsaved && !confirm(`${unsaved} változás még nincs elmentve (nincs internet). Ha most kilépsz, ezek elvesznek. Kilépsz?`)) return;
-        clearCaches();
+        const why = navigator.onLine ? 'a mentés még folyamatban van, vagy a szerver nem érhető el' : 'nincs internet';
+        if (unsaved && !confirm(`${unsaved} változás még nincs elmentve (${why}). Ha most kilépsz, ezek elvesznek. Kilépsz?`)) return;
+        clearCache(user.id);
         await backend.signOut();
-        clearCaches(); // a save that finished meanwhile may have written the local copy again
+        clearCache(user.id); // a save that finished meanwhile may have written the local copy again
         setUser(null);
       }} />
     </StoreProvider>
@@ -49,10 +52,9 @@ export default function App() {
 }
 
 type View = 'overview' | 'calendar' | 'archive' | 'areas';
-const TODAY = new Date().toLocaleDateString('hu-HU', { month: 'long', day: 'numeric', weekday: 'long' });
 /** Eyebrow and heading of each page. */
 const TITLES: Record<View, [string, string]> = {
-  overview: [TODAY, 'Területeid'],
+  overview: ['', 'Területeid'], // the eyebrow is today's date, see Shell
   calendar: ['Határidők', 'Naptár'],
   archive: ['Lezárt projektek', 'Archívum'],
   areas: ['Területek, emlékeztetők, mentés', 'Beállítások'],
@@ -60,7 +62,10 @@ const TITLES: Record<View, [string, string]> = {
 type Editor = { mode: 'new'; areaId?: string } | { mode: 'edit'; id: string } | null;
 
 function Shell({ onSignOut }: { onSignOut: () => void }) {
-  const { loading, error, clearError, deleted, undoDelete, dismissUndo } = useStore();
+  const { data, loading, error, clearError, deleted, undoDelete, dismissUndo } = useStore();
+  // Changes at midnight, which also re-renders every deadline colour below.
+  const today = useToday();
+  const todayText = new Date(`${today}T12:00:00`).toLocaleDateString('hu-HU', { month: 'long', day: 'numeric', weekday: 'long' });
   const [view, setView] = useState<View>('overview');
   const [openArea, setOpenArea] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -70,6 +75,19 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
   const [stepId, setStepId] = useState<string | null>(null);
 
   const openStep = (s: Step) => setStepId(s.id);
+
+  // The open project or step may disappear meanwhile (deleted on another device, or a restore).
+  // Close its window instead of leaving an empty one on the screen.
+  const editedGone = editor?.mode === 'edit' && !loading && !data.projects.some((p) => p.id === editor.id);
+  const stepGone = !!stepId && !loading && !data.steps.some((s) => s.id === stepId);
+  const areaGone = !!openArea && !loading && !data.areas.some((a) => a.id === openArea);
+  // The phone's back button closes the topmost window instead of leaving the app.
+  useBackButton((openArea ? 1 : 0) + (editor ? 1 : 0) + (stepId ? 1 : 0));
+  useEffect(() => {
+    if (editedGone) setEditor(null);
+    if (stepGone) setStepId(null);
+    if (areaGone) setOpenArea(null);
+  }, [editedGone, stepGone, areaGone]);
   // Focus goes back to the drop-down only for keyboard users, so a tap never pops up a picker.
   const showAll = (keyboard: boolean) => {
     setQuery('');
@@ -103,7 +121,7 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
       <div className="main-col">
         <header className={view === 'overview' ? 'topbar with-filter' : 'topbar'}>
           <div className="page-title">
-            <p className="eyebrow">{TITLES[view][0]}</p>
+            <p className="eyebrow">{view === 'overview' ? todayText : TITLES[view][0]}</p>
             <h1>{TITLES[view][1]}</h1>
           </div>
           <span className="grow" />
@@ -116,7 +134,7 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
           {view === 'overview' && <StatusFilterSelect ref={filterRef} value={statusFilter} onChange={setStatusFilter} query={query.trim()} />}
           <SyncStatus />
           {backend.mode === 'demo' && <span className="demo-pill" title="Supabase beállítása nélkül az adatok csak ebben a böngészőben tárolódnak">Demó mód</span>}
-          <button className="btn btn-glow new-btn" onClick={() => setEditor({ mode: 'new', areaId: openArea ?? undefined })}><IconPlus size={16} /> <span>Új projekt</span></button>
+          <button className="btn btn-glow new-btn" aria-label="Új projekt" onClick={() => setEditor({ mode: 'new', areaId: openArea ?? undefined })}><IconPlus size={16} /> <span>Új projekt</span></button>
         </header>
 
         <div className={`content view-${view}`}>
@@ -143,14 +161,19 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
           projectId={editor.mode === 'edit' ? editor.id : undefined}
           defaultAreaId={editor.mode === 'new' ? editor.areaId : undefined}
           onClose={() => setEditor(null)}
-          onCreated={() => setStatusFilter('all')}
+          onCreated={() => {
+            // Neither the status filter nor the search may hide the new project.
+            setStatusFilter('all');
+            setQuery('');
+          }}
           onStep={openStep}
         />
       )}
       {stepId && <StepDrawer stepId={stepId} onClose={() => setStepId(null)} />}
-      <div className="toasts">
+      {/* Always on the page and "polite": screen readers announce a toast reliably only in a region that already exists. */}
+      <div className="toasts" aria-live="polite">
         {deleted && (
-          <div className="toast glass" role="status" key={deleted.id}>
+          <div className="toast glass" key={deleted.id}>
             <span>{deleted.label}</span>
             <button className="btn btn-sm undo-btn" onClick={undoDelete}>Visszavonás</button>
             <button className="icon-btn sm" onClick={dismissUndo} aria-label="Értesítés bezárása"><IconX /></button>

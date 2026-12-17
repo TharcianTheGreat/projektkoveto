@@ -4,7 +4,8 @@ import { normalizeAreaColor } from './palette';
 import { todayISO } from './status';
 
 const FORMAT = 'projektkoveto-mentes';
-const LAST_KEY = 'projektkoveto-last-backup';
+/** When this account last downloaded a backup on this device (one key per account). */
+const LAST_KEY = 'projektkoveto-last-backup-';
 
 export interface Backup {
   format: typeof FORMAT;
@@ -34,15 +35,15 @@ export function downloadBackup(data: Data, userId: string) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   try {
-    localStorage.setItem(LAST_KEY, backup.exported_at);
+    localStorage.setItem(LAST_KEY + userId, backup.exported_at);
   } catch {
     /* ignore */
   }
 }
 
-export function lastBackupAt(): string | null {
+export function lastBackupAt(userId: string): string | null {
   try {
-    return localStorage.getItem(LAST_KEY);
+    return localStorage.getItem(LAST_KEY + userId);
   } catch {
     return null;
   }
@@ -53,38 +54,52 @@ type Row = Record<string, unknown>;
 const str = (v: unknown, def = '') => (typeof v === 'string' ? v : def);
 const strOrNull = (v: unknown) => (typeof v === 'string' && v ? v : null);
 const num = (v: unknown, def = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : def);
-const date = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
-const isRow = (v: unknown): v is Row => !!v && typeof v === 'object' && typeof (v as Row).id === 'string';
+/** A real calendar day (no 13th month or 31 February), else null. */
+const date = (v: unknown) => {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+  const [y, m, d] = v.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? v : null;
+};
+/** A readable moment (e.g. created_at), else the default. */
+const time = (v: unknown, def: string | null) => (typeof v === 'string' && v && !Number.isNaN(Date.parse(v)) ? v : def);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isId = (v: unknown): v is string => typeof v === 'string' && UUID.test(v);
+const isRow = (v: unknown): v is Row => !!v && typeof v === 'object' && isId((v as Row).id);
 
 /** Keeps only the known fields of each row (e.g. drops user_id), fills in defaults and skips broken rows. */
 function clean(raw: { areas?: unknown; projects?: unknown; steps?: unknown }): { data: Data; skipped: number } {
   let skipped = 0;
   const list = (v: unknown) => (Array.isArray(v) ? v : []);
   const now = new Date().toISOString();
+  // An id may appear only once in the whole file; later copies are skipped.
+  const seen = new Set<string>();
+  const fresh = (r: Row) => !seen.has(r.id as string) && !!seen.add(r.id as string);
   const areas: Area[] = [];
   for (const r of list(raw.areas)) {
-    if (!isRow(r) || !str(r.name).trim()) { skipped++; continue; }
+    if (!isRow(r) || !str(r.name).trim() || !fresh(r)) { skipped++; continue; }
     areas.push({
       id: r.id as string, name: str(r.name), icon: str(r.icon), color: normalizeAreaColor(str(r.color, '#2d3a4f')),
-      sort_order: num(r.sort_order), pos_x: null, pos_y: null, created_at: str(r.created_at, now),
+      sort_order: num(r.sort_order), pos_x: null, pos_y: null, created_at: time(r.created_at, now)!,
     });
   }
   const projects: Project[] = [];
   for (const r of list(raw.projects)) {
-    if (!isRow(r) || !str(r.title).trim() || typeof r.area_id !== 'string') { skipped++; continue; }
+    if (!isRow(r) || !str(r.title).trim() || !isId(r.area_id) || !fresh(r)) { skipped++; continue; }
     projects.push({
       id: r.id as string, area_id: r.area_id, title: str(r.title), description: str(r.description), deadline: date(r.deadline),
-      status: r.status === 'archived' ? 'archived' : 'active', created_at: str(r.created_at, now),
-      completed_at: strOrNull(r.completed_at), archived_at: strOrNull(r.archived_at),
+      status: r.status === 'archived' ? 'archived' : 'active', created_at: time(r.created_at, now)!,
+      completed_at: time(r.completed_at, null), archived_at: time(r.archived_at, null), deadline_set_at: time(r.deadline_set_at, null),
     });
   }
   const steps: Step[] = [];
   for (const r of list(raw.steps)) {
-    if (!isRow(r) || !str(r.title).trim() || typeof r.project_id !== 'string') { skipped++; continue; }
+    const parentOk = r.parent_id === null || r.parent_id === undefined || r.parent_id === '' || isId(r.parent_id);
+    if (!isRow(r) || !str(r.title).trim() || !isId(r.project_id) || !parentOk || !fresh(r)) { skipped++; continue; }
     steps.push({
       id: r.id as string, project_id: r.project_id, parent_id: strOrNull(r.parent_id), title: str(r.title), label: str(r.label),
-      description: str(r.description), deadline: date(r.deadline), done: r.done === true, completed_at: strOrNull(r.completed_at),
-      sort_order: num(r.sort_order), created_at: str(r.created_at, now),
+      description: str(r.description), deadline: date(r.deadline), done: r.done === true, completed_at: time(r.completed_at, null),
+      sort_order: num(r.sort_order), created_at: time(r.created_at, now)!, deadline_set_at: time(r.deadline_set_at, null),
     });
   }
   return { data: { areas, projects, steps }, skipped };
@@ -138,8 +153,9 @@ export function planRestore(current: Data, backup: ParsedBackup, userId: string)
   const projects = missing(src.projects, current.projects).filter((p) => areaIds.has(p.area_id));
   const projectIds = new Set([...current.projects, ...projects].map((p) => p.id));
   const candidates = missing(src.steps, current.steps).filter((s) => projectIds.has(s.project_id));
-  const topIds = new Set([...current.steps, ...candidates].filter((s) => !s.parent_id).map((s) => s.id));
-  const steps = candidates.filter((s) => !s.parent_id || topIds.has(s.parent_id));
+  // A sub-step needs a top-level parent step in the same project.
+  const topProject = new Map([...current.steps, ...candidates].filter((s) => !s.parent_id).map((s) => [s.id, s.project_id]));
+  const steps = candidates.filter((s) => !s.parent_id || topProject.get(s.parent_id) === s.project_id);
 
   const total = missing(src.areas, current.areas).length + missing(src.projects, current.projects).length + missing(src.steps, current.steps).length;
   return { add: { areas, projects, steps }, leftOut: total - areas.length - projects.length - steps.length, copy };

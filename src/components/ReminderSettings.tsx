@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { backend } from '../data';
 import { buildDigest, digestCount, todayIn, whenText, type ReminderItem, type ReminderSettings as Settings } from '../lib/reminders';
 import { formatDate } from '../lib/status';
+import { useToday } from '../lib/useToday';
 import { useStore } from '../store';
 
 const DAY_OPTIONS = [
@@ -16,11 +17,14 @@ const localTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 
 
 export function ReminderSettings() {
   const { data } = useStore();
+  const today = useToday();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [saveMsg, setSaveMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [testMsg, setTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [sending, setSending] = useState(false);
   const saveSeq = useRef(0);
+  // Saves run one after the other, so an older save can never arrive last and win.
+  const saveChain = useRef<Promise<unknown>>(Promise.resolve());
 
   useEffect(() => {
     let alive = true;
@@ -41,14 +45,16 @@ export function ReminderSettings() {
     setSettings(next);
     const seq = ++saveSeq.current;
     setSaveMsg({ ok: true, text: 'Mentés…' });
-    backend.saveReminderSettings(next)
+    const save = saveChain.current.catch(() => {}).then(() => (seq === saveSeq.current ? backend.saveReminderSettings(next) : undefined));
+    saveChain.current = save;
+    save
       .then(() => seq === saveSeq.current && setSaveMsg({ ok: true, text: 'Mentve' }))
       .catch((e: Error) => seq === saveSeq.current && setSaveMsg({ ok: false, text: `Nem sikerült menteni: ${e.message}` }));
   };
 
   const digest = useMemo(
     () => settings && buildDigest(data, settings, todayIn(localTimeZone())),
-    [data, settings],
+    [data, settings, today], // eslint-disable-line react-hooks/exhaustive-deps -- today: recompute after midnight
   );
 
   const sendTest = async () => {
