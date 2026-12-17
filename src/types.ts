@@ -10,6 +10,9 @@ export interface Area {
   created_at: string;
 }
 
+/** How often a project repeats: when all its steps are done, its next round is created. */
+export type Recurrence = 'weekly' | 'biweekly' | 'monthly' | 'yearly';
+
 export interface Project {
   id: string;
   area_id: string;
@@ -23,6 +26,10 @@ export interface Project {
   deadline_set_at?: string | null;
   completed_at: string | null;
   archived_at: string | null;
+  /** Repeats this often (null/missing: does not repeat). */
+  recurrence?: Recurrence | null;
+  /** The next round, once it was created (so it is created only once). */
+  next_id?: string | null;
 }
 
 export interface Step {

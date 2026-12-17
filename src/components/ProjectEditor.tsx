@@ -4,7 +4,8 @@ import { useBackdropClose } from '../lib/useBackdropClose';
 import { useDialogFocus } from '../lib/useDialogFocus';
 import { useStore, type NewStep } from '../store';
 import { STATUS_LABEL, isStepDone, projectStatus, todayISO, topSteps } from '../lib/status';
-import type { Step } from '../types';
+import type { Recurrence, Step } from '../types';
+import { RECURRENCES, RECURRENCE_LABEL } from '../lib/recurrence';
 import { LazyField } from './LazyField';
 import { StepBoxes } from './ProjectCard';
 import { IconArchive, IconCheck, IconGrip, IconPlus, IconTrash, IconX } from './Icons';
@@ -62,6 +63,7 @@ function CreateForm({ defaultAreaId, onClose, onCreated, dirty }: {
   const areaId = areas.some((a) => a.id === chosenArea) ? chosenArea : areas[0]?.id ?? '';
   const [deadline, setDeadline] = useState('');
   const [description, setDescription] = useState('');
+  const [recurrence, setRecurrence] = useState<Recurrence | null>(null);
   const [steps, setSteps] = useState<DraftStep[]>(() => [draft()]);
   const [tried, setTried] = useState(false);
   const focusIdx = useRef(-1);
@@ -74,7 +76,7 @@ function CreateForm({ defaultAreaId, onClose, onCreated, dirty }: {
     setTried(true);
     if (!ok) return;
     createProject(
-      { area_id: areaId, title: title.trim(), description, deadline: deadline || null },
+      { area_id: areaId, title: title.trim(), description, deadline: deadline || null, recurrence },
       validSteps.map((s) => ({ title: s.title.trim(), deadline: s.deadline })),
     );
     onCreated?.(); // lets the page turn off the status filter, so it does not hide the new project
@@ -107,6 +109,7 @@ function CreateForm({ defaultAreaId, onClose, onCreated, dirty }: {
           <input type="date" value={deadline} onChange={(e) => setDeadline(e.target.value)} />
           {deadline && deadline < todayISO() && <small className="warn">Ez a nap már elmúlt: a projekt rögtön „Lejárt” lesz.</small>}
         </label>
+        <RecurrenceField value={recurrence} onChange={setRecurrence} />
         <label className="field span-2">
           <span>Leírás</span>
           <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Nem kötelező" />
@@ -193,6 +196,9 @@ function EditForm({ projectId, onClose, onStep }: { projectId: string; onClose: 
           <input type="date" value={project.deadline ?? ''} disabled={readOnly}
             onChange={(e) => store.updateProject(project.id, { deadline: e.target.value || null })} />
         </label>
+        <RecurrenceField value={project.recurrence ?? null} disabled={readOnly}
+          created={!!project.next_id && data.projects.some((p) => p.id === project.next_id)}
+          onChange={(recurrence) => store.updateProject(project.id, { recurrence })} />
         <label className="field span-2">
           <span>Leírás</span>
           <LazyField multiline rows={2} value={project.description} disabled={readOnly} placeholder="Nem kötelező"
@@ -273,5 +279,27 @@ function EditStepRow({ step: s, index: i, readOnly, onStep, onMsg }: {
         }}><IconTrash /></button>
       )}
     </li>
+  );
+}
+
+/** "Does not repeat / weekly / …" with a short explanation of what repeating does. */
+function RecurrenceField({ value, onChange, disabled, created }: {
+  value: Recurrence | null; onChange: (r: Recurrence | null) => void; disabled?: boolean; created?: boolean;
+}) {
+  return (
+    <label className="field span-2">
+      <span>Ismétlődés</span>
+      <select value={value ?? ''} disabled={disabled} onChange={(e) => onChange((e.target.value || null) as Recurrence | null)}>
+        <option value="">Nem ismétlődik</option>
+        {RECURRENCES.map((r) => <option key={r} value={r}>{RECURRENCE_LABEL[r]}</option>)}
+      </select>
+      {value && (
+        <small className="muted">
+          {created
+            ? 'A következő kör már létrejött. Az ismétlődés leállításához ott válaszd a „Nem ismétlődik” lehetőséget.'
+            : 'Ha minden lépés kész, magától létrejön a következő kör ugyanezekkel a lépésekkel, eltolt határidőkkel.'}
+        </small>
+      )}
+    </label>
   );
 }

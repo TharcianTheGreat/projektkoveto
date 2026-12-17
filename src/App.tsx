@@ -62,7 +62,7 @@ const TITLES: Record<View, [string, string]> = {
 type Editor = { mode: 'new'; areaId?: string } | { mode: 'edit'; id: string } | null;
 
 function Shell({ onSignOut }: { onSignOut: () => void }) {
-  const { data, loading, error, clearError, deleted, undoDelete, dismissUndo } = useStore();
+  const { data, loading, error, clearError, deleted, undoDelete, dismissUndo, notice, dismissNotice } = useStore();
   // Changes at midnight, which also re-renders every deadline colour below.
   const today = useToday();
   const todayText = new Date(`${today}T12:00:00`).toLocaleDateString('hu-HU', { month: 'long', day: 'numeric', weekday: 'long' });
@@ -177,6 +177,12 @@ function Shell({ onSignOut }: { onSignOut: () => void }) {
             <span>{deleted.label}</span>
             <button className="btn btn-sm undo-btn" onClick={undoDelete}>Visszavonás</button>
             <button className="icon-btn sm" onClick={dismissUndo} aria-label="Értesítés bezárása"><IconX /></button>
+          </div>
+        )}
+        {notice && (
+          <div className="toast glass" key={`n${notice.id}`}>
+            <span>{notice.text}</span>
+            <button className="icon-btn sm" onClick={dismissNotice} aria-label="Értesítés bezárása"><IconX /></button>
           </div>
         )}
         {error && (

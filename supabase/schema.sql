@@ -48,6 +48,10 @@ alter table public.areas add column if not exists pos_y double precision;
 alter table public.steps add column if not exists label text not null default '';
 alter table public.projects add column if not exists deadline_set_at timestamptz;
 alter table public.steps    add column if not exists deadline_set_at timestamptz;
+-- Ismétlődő projektek: milyen gyakran, és melyik a már létrehozott következő köre.
+alter table public.projects add column if not exists recurrence text
+  check (recurrence in ('weekly', 'biweekly', 'monthly', 'yearly'));
+alter table public.projects add column if not exists next_id uuid;
 
 -- Az allépés szülője csak ugyanannak a projektnek egy lépése lehet (így más felhasználó lépése sem).
 do $$

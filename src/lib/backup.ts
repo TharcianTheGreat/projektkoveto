@@ -1,4 +1,5 @@
 import type { Area, Data, Project, Step } from '../types';
+import { isRecurrence } from './recurrence';
 import { uid } from '../data/backend';
 import { normalizeAreaColor } from './palette';
 import { todayISO } from './status';
@@ -90,6 +91,7 @@ function clean(raw: { areas?: unknown; projects?: unknown; steps?: unknown }): {
       id: r.id as string, area_id: r.area_id, title: str(r.title), description: str(r.description), deadline: date(r.deadline),
       status: r.status === 'archived' ? 'archived' : 'active', created_at: time(r.created_at, now)!,
       completed_at: time(r.completed_at, null), archived_at: time(r.archived_at, null), deadline_set_at: time(r.deadline_set_at, null),
+      recurrence: isRecurrence(r.recurrence) ? r.recurrence : null, next_id: isId(r.next_id) ? r.next_id : null,
     });
   }
   const steps: Step[] = [];
@@ -140,7 +142,7 @@ export function planRestore(current: Data, backup: ParsedBackup, userId: string)
     const map = (id: string) => ids.get(id) ?? (ids.set(id, uid()), ids.get(id)!);
     src = {
       areas: src.areas.map((a) => ({ ...a, id: map(a.id) })),
-      projects: src.projects.map((p) => ({ ...p, id: map(p.id), area_id: map(p.area_id) })),
+      projects: src.projects.map((p) => ({ ...p, id: map(p.id), area_id: map(p.area_id), next_id: p.next_id ? map(p.next_id) : null })),
       steps: src.steps.map((s) => ({ ...s, id: map(s.id), project_id: map(s.project_id), parent_id: s.parent_id && map(s.parent_id) })),
     };
   }

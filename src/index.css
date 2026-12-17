@@ -242,6 +242,7 @@ input[type="date"] { color-scheme: light; }
 .card.st-notstarted { border-color: var(--line); }
 .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
 .card-head h3 { font-size: 18px; font-weight: 700; line-height: 1.25; min-width: 0; overflow-wrap: anywhere; }
+.repeat-badge { flex: none; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--surface); color: var(--muted); white-space: nowrap; }
 .card-current { min-width: 0; font-size: 13px; opacity: .8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-current b { font-weight: 700; }
 .card-foot { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; flex-wrap: wrap; }

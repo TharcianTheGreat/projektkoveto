@@ -39,5 +39,21 @@ Kezdő területek minden új felhasználónál: Munka, Szolgálat, Edzés, Csal�
 
 1. **MVP** – bejelentkezés, területek, projektek, lépések/allépések, színlogika, archívum, mobilnézet. ✅ elkészült
 2. **Élesítés** – Supabase projekt, GitHub repó, GitHub Pages. Útmutató: [UTMUTATO.md](UTMUTATO.md)
-3. **Kényelmi funkciók** – áthúzásos sorrendezés, PWA (telefonra telepíthető), JSON export
-4. **Bővítések** – e-mail/push emlékeztetők, ismétlődő projektek, naptár-feed, saját domain
+3. **Kényelmi funkciók** – áthúzásos sorrendezés, PWA (telefonra telepíthető), JSON export ✅ elkészült (szinkron, mentési sor, naptárnézet, állapotszűrő, visszavonás is)
+4. **Bővítések**
+   - e-mail emlékeztető ✅ elkészült (élesítés után kell beállítani)
+   - ismétlődő projektek ✅ elkészült (2026-12-17)
+   - naptár-feed (a határidők a telefon naptárában) – még nincs
+   - push értesítés – még nincs
+   - saját domain – még nincs (domain vásárlás kell hozzá)
+
+## Ismétlődő projektek
+
+- Egy projekt ismétlődhet hetente, kéthetente, havonta vagy évente (a projekt szerkesztőjében, „Ismétlődés”).
+- Amikor az összes lépése kész, magától létrejön a **következő kör**: ugyanaz a cím, leírás, terület, lépések és allépések,
+  minden pipa nélkül; a projekt és a lépések határideje ugyanannyi idővel eltolva.
+- Ha késve lett kész, a határidők annyi körrel ugranak előre, hogy a projekt határideje ne a múltban legyen.
+- Havi ismétlésnél a hónap végén túli nap a hónap utolsó napja lesz (jan. 31. → febr. 28.).
+- Egy projektből csak egyszer jön létre következő kör (a pipa levétele és újra kipipálása nem duplázza meg).
+  Ha a következő kört kitörlöd, nem jön létre újra. Leállítás: a legutóbbi körnél „Nem ismétlődik”.
+- A kész kör a szokásos módon archiválható.

@@ -3,8 +3,9 @@ import { normalizeAreaColor } from './lib/palette';
 import { readCache, writeCache } from './lib/localCache';
 import { backend } from './data';
 import { uid, type User } from './data/backend';
-import { childrenOf, completionDate, isProjectDone, topSteps } from './lib/status';
-import type { Area, Data, Project, Step, Table } from './types';
+import { childrenOf, completionDate, formatDate, isProjectDone, topSteps } from './lib/status';
+import { nextRound } from './lib/recurrence';
+import type { Area, Data, Project, Recurrence, Step, Table } from './types';
 
 type Patch = { id: string } & Record<string, unknown>;
 type Ops = { insert?: [Table, object[]][]; update?: [Table, Patch[]][]; remove?: [Table, string[]][] };
@@ -246,6 +247,43 @@ function useStoreValue(user: User) {
     return () => window.clearTimeout(t);
   }, [deleted]);
 
+  // ---------- Short notices (e.g. "the next round was created") ----------
+  const [notice, setNotice] = useState<{ id: number; text: string } | null>(null);
+  const noticeSeq = useRef(0);
+  useEffect(() => {
+    if (!notice) return;
+    const t = window.setTimeout(() => setNotice((cur) => (cur?.id === notice.id ? null : cur)), 8000);
+    return () => window.clearTimeout(t);
+  }, [notice]);
+
+  /**
+   * Adds the next round of a finished recurring project to a change that is about to be saved.
+   * Only once per project (next_id remembers it): unticking and ticking again, or a deleted next round,
+   * does not create another one.
+   */
+  const withNextRound = (projectId: string, next: Data, ops: Ops): [Data, Ops] => {
+    const p = next.projects.find((x) => x.id === projectId);
+    if (!p || !p.recurrence || p.next_id || !isProjectDone(p.id, next.steps)) return [next, ops];
+    const round = nextRound(p as Project & { recurrence: Recurrence }, next.steps, uid, now());
+    const kids = [...round.steps].sort((a, b) => Number(!!a.parent_id) - Number(!!b.parent_id));
+    setNotice({
+      id: ++noticeSeq.current,
+      text: `↻ Létrejött a(z) „${p.title}” következő köre${round.project.deadline ? ` (határidő: ${formatDate(round.project.deadline)})` : ''}.`,
+    });
+    return [
+      {
+        ...next,
+        projects: [...next.projects.map((x) => (x.id === p.id ? { ...x, next_id: round.project.id } : x)), round.project],
+        steps: [...next.steps, ...round.steps],
+      },
+      {
+        ...ops,
+        insert: [...(ops.insert ?? []), ['projects', [round.project]], ['steps', kids]],
+        update: [...(ops.update ?? []), ['projects', [{ id: p.id, next_id: round.project.id }]]],
+      },
+    ];
+  };
+
   /** Adds whole rows back (only those that are not there already). */
   const addRows = (rows: Data) => {
     const d = dataRef.current;
@@ -306,10 +344,15 @@ function useStoreValue(user: User) {
   };
 
   // ---------- Projects ----------
-  const createProject = (p: Pick<Project, 'area_id' | 'title' | 'description' | 'deadline'>, newSteps: NewStep[]): string => {
+  const createProject = (
+    { recurrence, ...p }: Pick<Project, 'area_id' | 'title' | 'description' | 'deadline' | 'recurrence'>,
+    newSteps: NewStep[],
+  ): string => {
     const d = dataRef.current;
     const created = now();
     const project: Project = { ...p, id: uid(), status: 'active', created_at: created, completed_at: null, archived_at: null };
+    // Only sent when set, so a database without the newer column still accepts ordinary projects.
+    if (recurrence) project.recurrence = recurrence;
     const steps: Step[] = newSteps.map((s, i) => ({
       id: uid(), project_id: project.id, parent_id: null, title: s.title, label: '', description: '', deadline: s.deadline,
       done: false, completed_at: null, sort_order: i, created_at: created,
@@ -325,7 +368,8 @@ function useStoreValue(user: User) {
     const d = dataRef.current;
     const patch = withDeadlineTime(d.projects.find((p) => p.id === id), input);
     const projects = d.projects.map((p) => (p.id === id ? { ...p, ...patch } : p));
-    commit({ ...d, projects }, { update: [['projects', [{ id, ...patch }]]] });
+    // Making a finished project recurring starts its next round at once.
+    commit(...withNextRound(id, { ...d, projects }, { update: [['projects', [{ id, ...patch }]]] }));
   };
 
   const deleteProject = (id: string) => {
@@ -341,6 +385,7 @@ function useStoreValue(user: User) {
   const archiveProject = (id: string): string | null => {
     const d = dataRef.current;
     if (!isProjectDone(id, d.steps)) return 'Csak kész projektet lehet archiválni.';
+    // (A recurring project's next round already exists by now: it is made when the project gets done.)
     updateProject(id, { status: 'archived', archived_at: now(), completed_at: completionDate(id, d.steps) ?? now() });
     return null;
   };
@@ -377,7 +422,11 @@ function useStoreValue(user: User) {
         return s;
       });
     }
-    commit({ ...d, steps }, { update: [['steps', changed]] });
+    const step = d.steps.find((s) => s.id === id);
+    const finished = !!step && 'done' in patch && !isProjectDone(step.project_id, d.steps) && isProjectDone(step.project_id, steps);
+    const ops: Ops = { update: [['steps', changed]] };
+    if (finished) commit(...withNextRound(step.project_id, { ...d, steps }, ops));
+    else commit({ ...d, steps }, ops);
   };
 
   const deleteStep = (id: string): string | null => {
@@ -386,7 +435,12 @@ function useStoreValue(user: User) {
     if (!step) return null;
     if (!step.parent_id && topSteps(d.steps, step.project_id).length <= 1) return 'Egy projektnek legalább egy lépése kell legyen.';
     remember(`„${step.title}” ${step.parent_id ? 'allépés' : 'lépés'} törölve`, { steps: d.steps.filter((s) => s.id === id || s.parent_id === id) });
-    commit({ ...d, steps: d.steps.filter((s) => s.id !== id && s.parent_id !== id) }, { remove: [['steps', [id]]] });
+    const steps = d.steps.filter((s) => s.id !== id && s.parent_id !== id);
+    // Deleting the last unfinished step finishes the project too.
+    const finished = !isProjectDone(step.project_id, d.steps) && isProjectDone(step.project_id, steps);
+    const ops: Ops = { remove: [['steps', [id]]] };
+    if (finished) commit(...withNextRound(step.project_id, { ...d, steps }, ops));
+    else commit({ ...d, steps }, ops);
     return null;
   };
 
@@ -417,6 +471,7 @@ function useStoreValue(user: User) {
   return {
     user, data, areas: sortedAreas, loading, error, clearError: () => setError(null), pending, offline,
     deleted, undoDelete, dismissUndo: () => setDeleted(null), addRows,
+    notice, dismissNotice: () => setNotice(null),
     addArea, updateArea, deleteArea, moveArea,
     createProject, updateProject, deleteProject, archiveProject, restoreProject,
     addStep, updateStep, deleteStep, moveStep, reorderSteps,

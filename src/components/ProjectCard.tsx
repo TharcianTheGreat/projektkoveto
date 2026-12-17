@@ -6,6 +6,7 @@ import type { Project, Status, Step } from '../types';
 import { Sortable } from './Sortable';
 import { useSortItem } from '../lib/useSortItem';
 import { IconArchive, IconCalendar } from './Icons';
+import { RECURRENCE_LABEL } from '../lib/recurrence';
 
 export function StepBoxes({ project, steps, onStep }: { project: Project; steps: Step[]; onStep?: (s: Step) => void }) {
   const { reorderSteps } = useStore();
@@ -66,6 +67,11 @@ export function ProjectCard({ project, onOpen, onStep }: { project: Project; onO
       onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && onOpen()}>
       <div className="card-head">
         <h3>{project.title}</h3>
+        {project.recurrence && (
+          <span className="repeat-badge" title="Ismétlődő projekt: ha kész, magától létrejön a következő köre">
+            ↻ {RECURRENCE_LABEL[project.recurrence].toLowerCase()}
+          </span>
+        )}
       </div>
       <StepBoxes project={project} steps={data.steps} onStep={onStep} />
       <p className="card-current">
